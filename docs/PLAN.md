@@ -12,7 +12,7 @@ Each step adds one idea and ends with something you can run.
 6. **Log in.** Know who is bidding.
 7. **The end.** Stop at the deadline and announce the winner.
 8. **Live updates.** Everyone watching sees a new price immediately.
-9. **The page.** Show it all in the browser.
+9. **The page.** Show it all in the browser, including the bid history and your own status.
 
 Tests start at step 4, where the first real rules appear.
 

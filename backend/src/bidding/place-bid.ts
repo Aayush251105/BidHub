@@ -10,6 +10,7 @@ export async function placeBid(auctionId: number, bid: Bid) {
 
   return db.transaction(async (tx) => {
     // "for update" locks the auction, so bids on it are handled one at a time.
+    // wait in line for the lock, then check the auction's current state and decide whether to accept the bid.
     const [auction] = await tx
       .select()
       .from(auctions)

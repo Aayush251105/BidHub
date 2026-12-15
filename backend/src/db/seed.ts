@@ -10,9 +10,9 @@ const PASSWORD = 'bidhub123'
 await db.execute(sql`truncate ${users}, ${auctions}, ${bids} restart identity`)
 
 await db.insert(users).values([
-  { username: 'asha', displayName: 'Asha', passwordHash: hashPassword(PASSWORD) },
-  { username: 'ravi', displayName: 'Ravi', passwordHash: hashPassword(PASSWORD) },
-  { username: 'meera', displayName: 'Meera', passwordHash: hashPassword(PASSWORD) },
+  { username: 'asha', displayName: 'Asha', passwordHash: await hashPassword(PASSWORD) },
+  { username: 'ravi', displayName: 'Ravi', passwordHash: await hashPassword(PASSWORD) },
+  { username: 'meera', displayName: 'Meera', passwordHash: await hashPassword(PASSWORD) },
 ])
 
 await db.insert(auctions).values({
