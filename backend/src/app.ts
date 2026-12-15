@@ -1,10 +1,11 @@
 import cookie from '@fastify/cookie'
 import Fastify, { type FastifyError } from 'fastify'
 import { z, ZodError } from 'zod'
+import { getBidder } from './auctions/bidder.ts'
 import { live, sendAuctionUpdate } from './auctions/live.ts'
 import { getAuctionView } from './auctions/view.ts'
 import { addAuthRoutes } from './auth/routes.ts'
-import { getSignedInUserId } from './auth/session.ts'
+import { getSignedInUserId, NotSignedInError } from './auth/session.ts'
 import { placeBid } from './bidding/place-bid.ts'
 
 const paramsSchema = z.object({
@@ -48,6 +49,14 @@ app.get('/api/auctions/:id', async (request, reply) => {
     return reply.code(404).send({ message: 'This auction does not exist.' })
   }
   return auction
+})
+
+app.get('/api/auctions/:id/me', async (request) => {
+  const { id } = paramsSchema.parse(request.params)
+  const bidder = await getBidder(id, getSignedInUserId(request))
+  // The cookie is genuine, but this user has since been deleted.
+  if (!bidder) throw new NotSignedInError()
+  return bidder
 })
 
 app.post('/api/auctions/:id/bids', async (request, reply) => {

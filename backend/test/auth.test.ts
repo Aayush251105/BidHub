@@ -7,6 +7,7 @@
  * - Someone bids without signing in.
  * - Someone edits their cookie to become another user.
  * - Someone signed in as Ravi sends Asha's id in the bid: it still counts as Ravi's.
+ * - The page asks who is signed in: before a bid, after a bid, and for a deleted user.
  * - Signing out removes the cookie.
  */
 import { afterAll, beforeEach, expect, test } from 'vitest'
@@ -86,6 +87,20 @@ test('the bid belongs to the signed-in user, whatever the request claims', async
   expect(response.json()).toEqual({ status: 'ACCEPTED' })
   const [saved] = await db.select().from(bids)
   expect(saved!.bidderId).toBe(RAVI)
+})
+
+test('the page can ask who is signed in and whether they have bid', async () => {
+  const [cookie] = (await login('ravi', 'secret')).cookies
+  const askWho = () =>
+    app.inject({ url: '/api/auctions/1/me', cookies: { bidhub_session: cookie!.value } })
+
+  expect((await app.inject('/api/auctions/1/me')).statusCode).toBe(401)
+  expect((await askWho()).json()).toEqual({ id: RAVI, displayName: 'Ravi', hasBid: false })
+  await bid({ amountPaise: 100_000 }, cookie!.value)
+  expect((await askWho()).json()).toMatchObject({ hasBid: true })
+
+  await emptyTables()
+  expect((await askWho()).statusCode).toBe(401)
 })
 
 test('signing out removes the cookie', async () => {

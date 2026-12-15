@@ -4,9 +4,10 @@ const COOKIE_NAME = 'bidhub_session'
 const ONE_DAY_IN_SECONDS = 24 * 60 * 60
 
 /** The error handler in app.ts turns this into a 401 answer. */
-class NotSignedInError extends Error {
+export class NotSignedInError extends Error {
   statusCode = 401
   code = 'UNAUTHENTICATED'
+  message = 'Please sign in first.'
 }
 
 export function startSession(reply: FastifyReply, userId: number) {
@@ -25,6 +26,6 @@ export function endSession(reply: FastifyReply) {
 
 export function getSignedInUserId(request: FastifyRequest) {
   const cookie = request.unsignCookie(request.cookies[COOKIE_NAME] ?? '')
-  if (!cookie.valid) throw new NotSignedInError('Please sign in first.')
+  if (!cookie.valid) throw new NotSignedInError()
   return Number(cookie.value)
 }
