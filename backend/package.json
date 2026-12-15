@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/server.ts",
+    "dev": "node --env-file=.env --watch src/server.ts",
     "typecheck": "tsc",
     "db:push": "drizzle-kit push",
     "db:seed": "node --env-file=.env src/db/seed.ts"
