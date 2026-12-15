@@ -1,0 +1,16 @@
+{
+  "name": "bidhub-backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "fastify": "^5.12.9"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "~6.0.3"
+  }
+}
