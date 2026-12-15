@@ -35,7 +35,8 @@ async function judgeAndSave(auctionId: number, bid: Bid, receivedAt: Date) {
     const result = judgeBid(auction, bid, receivedAt)
     if (result.status === 'REJECTED') return result
 
-    await tx.insert(bids).values({ auctionId, ...bid })
+    // Postgres would use the time this transaction began, which is before the wait in line.
+    await tx.insert(bids).values({ auctionId, ...bid, createdAt: new Date() })
     await tx
       .update(auctions)
       .set({

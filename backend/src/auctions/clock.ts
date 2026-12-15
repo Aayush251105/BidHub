@@ -3,6 +3,7 @@ import { and, desc, eq, lte, ne, sql } from 'drizzle-orm'
 import { waitForBidsInProgress } from '../bidding/place-bid.ts'
 import { db } from '../db/client.ts'
 import { auctions, bids } from '../db/schema.ts'
+import { sendAuctionUpdate } from './live.ts'
 
 const ONE_SECOND = 1000
 
@@ -21,10 +22,13 @@ export async function runAuctionClock() {
 }
 
 export async function openDueAuctions() {
-  await db
+  const opened = await db
     .update(auctions)
     .set({ status: 'OPEN', version: sql`${auctions.version} + 1` })
     .where(and(eq(auctions.status, 'SCHEDULED'), lte(auctions.startsAt, new Date())))
+    .returning({ id: auctions.id })
+
+  for (const { id } of opened) await sendAuctionUpdate(id)
 }
 
 export async function closeDueAuctions() {
@@ -35,7 +39,10 @@ export async function closeDueAuctions() {
   if (dueAuctions.length === 0) return
 
   await waitForBidsInProgress()
-  for (const { id } of dueAuctions) await closeAuction(id)
+  for (const { id } of dueAuctions) {
+    await closeAuction(id)
+    await sendAuctionUpdate(id)
+  }
 }
 
 async function closeAuction(id: number) {
