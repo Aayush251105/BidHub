@@ -1,3 +1,13 @@
+/**
+ * Tests the bid rules on their own, without a database.
+ *
+ * Edge cases:
+ * - The first bid is exactly the starting price, or one paisa below it.
+ * - A later bid is exactly the minimum, or between the current bid and the minimum.
+ * - The leader tries to outbid themselves.
+ * - A bid arrives one millisecond before the start, or exactly at the start.
+ * - A bid arrives one millisecond before the end, or exactly at the end.
+ */
 import { expect, test } from 'vitest'
 import { judgeBid } from '../src/bidding/rules.ts'
 

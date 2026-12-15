@@ -5,22 +5,31 @@ import { judgeBid, type Bid } from './rules.ts'
 
 /** Returns `null` if the auction does not exist. */
 export async function placeBid(auctionId: number, bid: Bid) {
-  const [auction] = await db.select().from(auctions).where(eq(auctions.id, auctionId))
-  if (!auction) return null
+  // Noted before waiting in line, so a busy server never makes a bid late.
+  const receivedAt = new Date()
 
-  const result = judgeBid(auction, bid, new Date())
-  if (result.status === 'REJECTED') return result
+  return db.transaction(async (tx) => {
+    // "for update" locks the auction, so bids on it are handled one at a time.
+    const [auction] = await tx
+      .select()
+      .from(auctions)
+      .where(eq(auctions.id, auctionId))
+      .for('update')
+    if (!auction) return null
 
-  // Not safe yet when two bids arrive at the same moment. Step 5 fixes this.
-  await db.insert(bids).values({ auctionId, ...bid })
-  await db
-    .update(auctions)
-    .set({
-      currentBidPaise: bid.amountPaise,
-      leaderId: bid.bidderId,
-      version: auction.version + 1,
-    })
-    .where(eq(auctions.id, auctionId))
+    const result = judgeBid(auction, bid, receivedAt)
+    if (result.status === 'REJECTED') return result
 
-  return result
+    await tx.insert(bids).values({ auctionId, ...bid })
+    await tx
+      .update(auctions)
+      .set({
+        currentBidPaise: bid.amountPaise,
+        leaderId: bid.bidderId,
+        version: auction.version + 1,
+      })
+      .where(eq(auctions.id, auctionId))
+
+    return result
+  })
 }
