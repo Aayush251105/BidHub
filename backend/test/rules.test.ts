@@ -7,6 +7,7 @@
  * - The leader tries to outbid themselves.
  * - A bid arrives one millisecond before the start, or exactly at the start.
  * - A bid arrives one millisecond before the end, or exactly at the end.
+ * - The auction is already closed.
  */
 import { expect, test } from 'vitest'
 import { judgeBid } from '../src/bidding/rules.ts'
@@ -76,4 +77,10 @@ test('bidding stops exactly at the end time', () => {
 
   expect(judgeBid(newAuction, bid, justBefore)).toEqual({ status: 'ACCEPTED' })
   expect(judgeBid(newAuction, bid, end)).toMatchObject({ code: 'AUCTION_ENDED' })
+})
+
+test('a closed auction takes no bids', () => {
+  const closed = { ...ledByAsha, status: 'CLOSED' as const }
+  const result = judgeBid(closed, { bidderId: RAVI, amountPaise: 200_000 }, during)
+  expect(result).toMatchObject({ code: 'AUCTION_CLOSED' })
 })

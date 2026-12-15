@@ -18,6 +18,10 @@ export function minimumNextBid(auction: Auction) {
 
 /** Decides whether a bid is allowed. It only decides: saving the bid happens elsewhere. */
 export function judgeBid(auction: Auction, bid: Bid, now: Date): BidResult {
+  // The winner is already decided, so nothing may change any more.
+  if (auction.status === 'CLOSED') {
+    return reject('AUCTION_CLOSED', 'This auction is closed.')
+  }
   if (now < auction.startsAt) {
     return reject('AUCTION_NOT_STARTED', 'This auction has not started yet.')
   }

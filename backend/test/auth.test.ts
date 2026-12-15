@@ -9,32 +9,24 @@
  * - Someone signed in as Ravi sends Asha's id in the bid: it still counts as Ravi's.
  * - Signing out removes the cookie.
  */
-import { sql } from 'drizzle-orm'
 import { afterAll, beforeEach, expect, test } from 'vitest'
 import { app } from '../src/app.ts'
 import { hashPassword } from '../src/auth/password.ts'
 import { db } from '../src/db/client.ts'
-import { auctions, bids, users } from '../src/db/schema.ts'
+import { bids, users } from '../src/db/schema.ts'
+import { addAuction, emptyTables } from './sample-data.ts'
 
 const ASHA = 1
 const RAVI = 2
-const MINUTE = 60_000
 
 beforeEach(async () => {
-  await db.execute(sql`truncate ${users}, ${auctions}, ${bids} restart identity`)
+  await emptyTables()
   const passwordHash = await hashPassword('secret')
   await db.insert(users).values([
     { username: 'asha', displayName: 'Asha', passwordHash },
     { username: 'ravi', displayName: 'Ravi', passwordHash },
   ])
-  await db.insert(auctions).values({
-    itemName: 'Vintage camera',
-    startingPricePaise: 100_000,
-    minIncrementPaise: 10_000,
-    startsAt: new Date(Date.now() - MINUTE),
-    endsAt: new Date(Date.now() + MINUTE),
-    status: 'OPEN',
-  })
+  await addAuction()
 })
 afterAll(async () => {
   await app.close()

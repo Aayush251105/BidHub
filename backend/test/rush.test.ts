@@ -8,33 +8,20 @@
  * - A bid arrives in time but waits in line until after the end: it still counts.
  */
 import { setTimeout as delay } from 'node:timers/promises'
-import { asc, sql } from 'drizzle-orm'
+import { asc } from 'drizzle-orm'
 import { afterAll, beforeEach, expect, test } from 'vitest'
 import { placeBid } from '../src/bidding/place-bid.ts'
 import { db } from '../src/db/client.ts'
-import { auctions, bids, users } from '../src/db/schema.ts'
+import { auctions, bids } from '../src/db/schema.ts'
+import { addAuction, addBidders, emptyTables } from './sample-data.ts'
 
 const AUCTION_ID = 1
-const MINUTE = 60_000
 const bidderIds = Array.from({ length: 50 }, (_, index) => index + 1)
 
 beforeEach(async () => {
-  await db.execute(sql`truncate ${users}, ${auctions}, ${bids} restart identity`)
-  await db.insert(users).values(
-    bidderIds.map((id) => ({
-      username: `bidder${id}`,
-      displayName: `Bidder ${id}`,
-      passwordHash: 'not used here',
-    })),
-  )
-  await db.insert(auctions).values({
-    itemName: 'Vintage camera',
-    startingPricePaise: 100_000,
-    minIncrementPaise: 10_000,
-    startsAt: new Date(Date.now() - MINUTE),
-    endsAt: new Date(Date.now() + MINUTE),
-    status: 'OPEN',
-  })
+  await emptyTables()
+  await addBidders(50)
+  await addAuction()
 })
 afterAll(() => db.$client.end())
 
