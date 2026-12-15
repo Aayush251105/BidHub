@@ -4,13 +4,19 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch src/server.ts",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "db:push": "drizzle-kit push",
+    "db:seed": "node --env-file=.env src/db/seed.ts"
   },
   "dependencies": {
-    "fastify": "^5.12.9"
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.9",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
     "typescript": "~6.0.3"
   }
 }
