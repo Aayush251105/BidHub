@@ -7,6 +7,7 @@
     "typecheck": "tsc",
     "db:push": "drizzle-kit push",
     "db:seed": "node --env-file=.env src/db/seed.ts",
+    "simulate": "node --env-file=.env src/simulate.ts",
     "test": "vitest run"
   },
   "dependencies": {
