@@ -1,13 +1,13 @@
 import { sql } from 'drizzle-orm'
 import { hashPassword } from '../auth/password.ts'
 import { db } from './client.ts'
-import { auctions, bids, users } from './schema.ts'
+import { auctions, bidRequests, bids, users } from './schema.ts'
 
 const HOUR = 60 * 60 * 1000
 const PASSWORD = 'bidhub123'
 
 // Start from empty tables, with ids counting from 1 again.
-await db.execute(sql`truncate ${users}, ${auctions}, ${bids} restart identity`)
+await db.execute(sql`truncate ${users}, ${auctions}, ${bids}, ${bidRequests} restart identity`)
 
 await db.insert(users).values([
   { username: 'asha', displayName: 'Asha', passwordHash: await hashPassword(PASSWORD) },

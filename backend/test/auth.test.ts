@@ -10,6 +10,7 @@
  * - The page asks who is signed in: before a bid, after a bid, and for a deleted user.
  * - Signing out removes the cookie.
  */
+import { randomUUID } from 'node:crypto'
 import { afterAll, beforeEach, expect, test } from 'vitest'
 import { app } from '../src/app.ts'
 import { hashPassword } from '../src/auth/password.ts'
@@ -42,7 +43,7 @@ function bid(payload: object, sessionCookie?: string) {
   return app.inject({
     method: 'POST',
     url: '/api/auctions/1/bids',
-    payload,
+    payload: { idempotencyKey: randomUUID(), ...payload },
     cookies: sessionCookie ? { bidhub_session: sessionCookie } : {},
   })
 }

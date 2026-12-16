@@ -16,11 +16,15 @@ Each step adds one idea and ends with something you can run.
 
 Tests start at step 4, where the first real rules appear.
 
-## Part 2: stronger, only where needed
+## Part 2: stronger
 
-These ideas from the tech spec come after Part 1 works:
+Done:
 
-- Safe retries, so a repeated request never places a second bid. Adds the spec's `bid_requests` table and `bids.request_id`
-- An in-memory queue that saves bids in batches
-- Stored live events that are sent again if delivery fails. Adds the spec's `outbox_events` table
-- A load test with hundreds of bidders
+10. **Queue and batches.** Bids wait in arrival order and are saved up to 50 at a time.
+11. **Safe retries.** A repeated request gets its original answer and never places a second bid.
+
+Left out for now, because of time:
+
+- Stored live events that are sent again if delivery fails, with the spec's `outbox_events` table
+- A load test with hundreds of real connections
+- A "still pending" reply when saving takes longer than 2 seconds

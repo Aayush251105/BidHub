@@ -7,6 +7,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core'
 
@@ -52,6 +53,34 @@ export const auctions = pgTable(
   ],
 )
 
+/** Every bid we judged and the answer we gave, so a repeated request gets the same answer. */
+export const bidRequests = pgTable(
+  'bid_requests',
+  {
+    // Also shows the order in which the bids were judged.
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    auctionId: integer('auction_id')
+      .notNull()
+      .references(() => auctions.id),
+    bidderId: integer('bidder_id')
+      .notNull()
+      .references(() => users.id),
+    amountPaise: bigint('amount_paise', { mode: 'number' }).notNull(),
+    // Chosen by the browser, and the same each time it sends this bid again.
+    idempotencyKey: text('idempotency_key').notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull(),
+    status: text('status', { enum: ['ACCEPTED', 'REJECTED'] }).notNull(),
+    // Why it was rejected, and the text the bidder saw. Empty for accepted bids.
+    reason: text('reason'),
+    message: text('message'),
+  },
+  (table) => [
+    unique('bid_requests_bidder_key_unique').on(table.bidderId, table.idempotencyKey),
+    check('bid_requests_amount_positive', sql`${table.amountPaise} > 0`),
+    check('bid_requests_status_valid', sql`${table.status} in ('ACCEPTED', 'REJECTED')`),
+  ],
+)
+
 export const bids = pgTable(
   'bids',
   {
@@ -63,6 +92,10 @@ export const bids = pgTable(
       .notNull()
       .references(() => users.id),
     amountPaise: bigint('amount_paise', { mode: 'number' }).notNull(),
+    requestId: integer('request_id')
+      .notNull()
+      .unique()
+      .references(() => bidRequests.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

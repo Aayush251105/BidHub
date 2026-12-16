@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { and, desc, eq, lte, ne, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm'
 import { waitForBidsInProgress } from '../bidding/place-bid.ts'
 import { db } from '../db/client.ts'
 import { auctions, bids } from '../db/schema.ts'
@@ -32,14 +32,25 @@ export async function openDueAuctions() {
 }
 
 export async function closeDueAuctions() {
-  const dueAuctions = await db
+  // FINALIZING means that time is up, but the last bids in line are still being judged.
+  const ended = await db
+    .update(auctions)
+    .set({ status: 'FINALIZING', version: sql`${auctions.version} + 1` })
+    .where(
+      and(inArray(auctions.status, ['SCHEDULED', 'OPEN']), lte(auctions.endsAt, new Date())),
+    )
+    .returning({ id: auctions.id })
+  for (const { id } of ended) await sendAuctionUpdate(id)
+
+  // Also finds auctions that were left here when the server stopped.
+  const finalizing = await db
     .select({ id: auctions.id })
     .from(auctions)
-    .where(and(ne(auctions.status, 'CLOSED'), lte(auctions.endsAt, new Date())))
-  if (dueAuctions.length === 0) return
+    .where(eq(auctions.status, 'FINALIZING'))
+  if (finalizing.length === 0) return
 
   await waitForBidsInProgress()
-  for (const { id } of dueAuctions) {
+  for (const { id } of finalizing) {
     await closeAuction(id)
     await sendAuctionUpdate(id)
   }

@@ -2,7 +2,7 @@ import cookie from '@fastify/cookie'
 import Fastify, { type FastifyError } from 'fastify'
 import { z, ZodError } from 'zod'
 import { getBidder } from './auctions/bidder.ts'
-import { live, sendAuctionUpdate } from './auctions/live.ts'
+import { live } from './auctions/live.ts'
 import { getAuctionView } from './auctions/view.ts'
 import { addAuthRoutes } from './auth/routes.ts'
 import { getSignedInUserId, NotSignedInError } from './auth/session.ts'
@@ -13,6 +13,8 @@ const paramsSchema = z.object({
 })
 const bidSchema = z.object({
   amountPaise: z.number().int().positive(),
+  // Sending the same key again returns the same answer instead of placing another bid.
+  idempotencyKey: z.uuid(),
 })
 
 // Tests use this app directly. server.ts starts it for real.
@@ -62,13 +64,11 @@ app.get('/api/auctions/:id/me', async (request) => {
 app.post('/api/auctions/:id/bids', async (request, reply) => {
   const { id } = paramsSchema.parse(request.params)
   const bidderId = getSignedInUserId(request)
-  const { amountPaise } = bidSchema.parse(request.body)
-  const result = await placeBid(id, { bidderId, amountPaise })
+  const bid = bidSchema.parse(request.body)
+  const result = await placeBid(id, { bidderId, ...bid })
 
   if (!result) {
     return reply.code(404).send({ message: 'This auction does not exist.' })
   }
-  // Not awaited: the bidder should not have to wait until everyone else is told.
-  if (result.status === 'ACCEPTED') void sendAuctionUpdate(id)
   return result
 })

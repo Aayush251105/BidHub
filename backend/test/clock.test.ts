@@ -6,6 +6,7 @@
  * - The end time has not arrived yet: the auction stays open.
  * - Closing runs twice: the second time changes nothing.
  * - The server was off from start to end: the auction still closes.
+ * - The server stopped while the last bids were being counted: the auction still closes.
  * - A bid that arrived in time is still in line when closing begins: it counts.
  * - A scheduled auction opens once its start time arrives, and not before.
  */
@@ -15,7 +16,7 @@ import { closeDueAuctions, openDueAuctions } from '../src/auctions/clock.ts'
 import { placeBid } from '../src/bidding/place-bid.ts'
 import { db } from '../src/db/client.ts'
 import { auctions, bids } from '../src/db/schema.ts'
-import { addAuction, addBidders, emptyTables } from './sample-data.ts'
+import { addAuction, addBidders, emptyTables, newBid } from './sample-data.ts'
 
 const AUCTION_ID = 1
 const ASHA = 1
@@ -41,8 +42,8 @@ async function readAuction() {
 
 test('the highest bid wins when the time is up', async () => {
   await addAuction()
-  await placeBid(AUCTION_ID, { bidderId: ASHA, amountPaise: 100_000 })
-  await placeBid(AUCTION_ID, { bidderId: RAVI, amountPaise: 120_000 })
+  await placeBid(AUCTION_ID, newBid(ASHA, 100_000))
+  await placeBid(AUCTION_ID, newBid(RAVI, 120_000))
   await endAuctionNow()
 
   await closeDueAuctions()
@@ -72,11 +73,18 @@ test('closing twice gives one result', async () => {
   await Promise.all([closeDueAuctions(), closeDueAuctions()])
   await closeDueAuctions()
 
-  expect(await readAuction()).toMatchObject({ status: 'CLOSED', version: 1 })
+  expect(await readAuction()).toMatchObject({ status: 'CLOSED', version: 2 })
 })
 
 test('an auction that passed while the server was off still closes', async () => {
   await addAuction({ status: 'SCHEDULED', startsAt: hoursFromNow(-2), endsAt: hoursFromNow(-1) })
+  await closeDueAuctions()
+
+  expect(await readAuction()).toMatchObject({ status: 'CLOSED' })
+})
+
+test('an auction left half closed by a stopped server still closes', async () => {
+  await addAuction({ status: 'FINALIZING', endsAt: new Date() })
   await closeDueAuctions()
 
   expect(await readAuction()).toMatchObject({ status: 'CLOSED' })
@@ -91,7 +99,7 @@ test('closing waits for a bid that arrived in time', async () => {
     return originalTransaction(work)
   })
 
-  const lastBid = placeBid(AUCTION_ID, { bidderId: ASHA, amountPaise: 100_000 })
+  const lastBid = placeBid(AUCTION_ID, newBid(ASHA, 100_000))
   await delay(150)
   await closeDueAuctions()
 

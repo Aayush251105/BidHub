@@ -28,8 +28,11 @@ live.on('connection', (socket) => {
  * wrong order, so viewers keep the one with the highest `version`.
  */
 export async function sendAuctionUpdate(auctionId: number) {
+  const room = roomFor(auctionId)
+  if (!live.of('/').adapter.rooms.has(room)) return // nobody is watching
+
   try {
-    live.to(roomFor(auctionId)).emit('auction:update', await getAuctionView(auctionId))
+    live.to(room).emit('auction:update', await getAuctionView(auctionId))
   } catch (error) {
     // The bid is already saved, so a failed message must not look like a failed bid.
     console.error('Could not send a live update', error)

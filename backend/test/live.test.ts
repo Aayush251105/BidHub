@@ -5,11 +5,12 @@
  * - Someone joins halfway through: they get the current state at once.
  * - A rejected bid sends nothing, because nothing changed.
  * - People watching a different auction are not told.
- * - Many bids at once: the update with the highest version matches the database.
+ * - Many bids at once share updates: the one with the highest version matches the database.
  * - Someone loses their connection and misses a bid: they catch up after rejoining.
  * - Someone sends nonsense instead of an auction id: the server keeps working.
  * - The auction closes: viewers get the final result.
  */
+import { randomUUID } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { io, type Socket } from 'socket.io-client'
@@ -71,7 +72,7 @@ async function bid(bidderId: number, amountPaise: number) {
     method: 'POST',
     url: `/api/auctions/${CAMERA}/bids`,
     cookies: { bidhub_session: app.signCookie(String(bidderId)) },
-    payload: { amountPaise },
+    payload: { amountPaise, idempotencyKey: randomUUID() },
   })
   return response.json()
 }
@@ -114,16 +115,14 @@ test('a rejected bid and another auction send nothing', async () => {
 
 test('after many bids at once, the highest version is the true price', async () => {
   const { updates } = await watch(CAMERA)
-  const results = await Promise.all(
+  await Promise.all(
     Array.from({ length: 30 }, (_, index) => bid(index + 1, 100_000 + index * 10_000)),
   )
-  const accepted = results.filter(({ status }) => status === 'ACCEPTED')
-
-  await expect.poll(() => updates).toHaveLength(accepted.length)
-  const latest = updates.reduce((a, b) => (b.version > a.version ? b : a))
   const [saved] = await db.select().from(auctions).orderBy(auctions.id)
-  expect(latest.version).toBe(saved!.version)
-  expect(latest.currentBidPaise).toBe(saved!.currentBidPaise)
+
+  const latest = () => updates.reduce((a, b) => (b.version > a.version ? b : a), updates[0]!)
+  await expect.poll(() => latest()?.version).toBe(saved!.version)
+  expect(latest().currentBidPaise).toBe(saved!.currentBidPaise)
   // Within every single update, the price matches the newest bid in the history.
   for (const update of updates) {
     expect(update.recentBids[0]!.amountPaise).toBe(update.currentBidPaise)
