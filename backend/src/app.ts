@@ -2,7 +2,7 @@ import cookie from '@fastify/cookie'
 import Fastify, { type FastifyError } from 'fastify'
 import { z, ZodError } from 'zod'
 import { getBidder } from './auctions/bidder.ts'
-import { live } from './auctions/live.ts'
+import { closeLive, live } from './auctions/live.ts'
 import { getAuctionView } from './auctions/view.ts'
 import { addAuthRoutes } from './auth/routes.ts'
 import { getSignedInUserId, NotSignedInError } from './auth/session.ts'
@@ -21,10 +21,8 @@ const bidSchema = z.object({
 export const app = Fastify({ logger: process.env.NODE_ENV !== 'test' })
 
 live.attach(app.server)
-// Open live connections would stop the server from closing. Viewers reconnect to another server.
-app.addHook('preClose', async () => {
-  live.disconnectSockets(true)
-})
+// Open live connections would stop the server from closing.
+app.addHook('preClose', closeLive)
 app.register(cookie, { secret: process.env.SESSION_SECRET! })
 
 app.setErrorHandler((error: FastifyError | ZodError, request, reply) => {

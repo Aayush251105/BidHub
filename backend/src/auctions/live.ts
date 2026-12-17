@@ -1,3 +1,5 @@
+import { createAdapter } from '@socket.io/postgres-adapter'
+import { Pool } from 'pg'
 import { Server } from 'socket.io'
 import { z } from 'zod'
 import { getAuctionView } from './view.ts'
@@ -5,8 +7,15 @@ import { getAuctionView } from './view.ts'
 const auctionIdSchema = z.coerce.number().int().positive()
 const roomFor = (auctionId: number) => `auction:${auctionId}`
 
-/** Only tells people what happened. Bids are placed over HTTP, never through here. */
-export const live = new Server()
+// Its own small pool, because the adapter keeps one connection open all the time to listen.
+const adapterPool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2 })
+
+/**
+ * Only tells people what happened. Bids are placed over HTTP, never through here.
+ * Each server passes its messages to the others through Postgres, so every viewer
+ * hears every change, whichever server they are connected to.
+ */
+export const live = new Server({ adapter: createAdapter(adapterPool) })
 
 live.on('connection', (socket) => {
   socket.on('auction:join', async (input: unknown) => {
@@ -28,13 +37,18 @@ live.on('connection', (socket) => {
  * wrong order, so viewers keep the one with the highest `version`.
  */
 export async function sendAuctionUpdate(auctionId: number) {
-  const room = roomFor(auctionId)
-  if (!live.of('/').adapter.rooms.has(room)) return // nobody is watching
-
+  // Always sent: the viewers may all be connected to other servers.
   try {
-    live.to(room).emit('auction:update', await getAuctionView(auctionId))
+    live.to(roomFor(auctionId)).emit('auction:update', await getAuctionView(auctionId))
   } catch (error) {
     // The bid is already saved, so a failed message must not look like a failed bid.
     console.error('Could not send a live update', error)
   }
+}
+
+/** Disconnects the viewers, so they reconnect to another server, and stops listening. */
+export async function closeLive() {
+  live.disconnectSockets(true)
+  live.of('/').adapter.close()
+  await adapterPool.end()
 }

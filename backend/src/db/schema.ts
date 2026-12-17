@@ -1,7 +1,9 @@
 import { sql } from 'drizzle-orm'
 import {
   bigint,
+  bigserial,
   check,
+  customType,
   index,
   integer,
   pgTable,
@@ -98,3 +100,15 @@ export const bids = pgTable(
     check('bids_amount_positive', sql`${table.amountPaise} > 0`),
   ],
 )
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' })
+
+/**
+ * Used by the live updates between servers (@socket.io/postgres-adapter). Postgres can pass
+ * on messages up to 8 KB directly, so larger ones wait here for a moment.
+ */
+export const socketIoAttachments = pgTable('socket_io_attachments', {
+  id: bigserial('id', { mode: 'number' }).unique(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  payload: bytea('payload'),
+})
