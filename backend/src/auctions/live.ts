@@ -46,9 +46,11 @@ export async function sendAuctionUpdate(auctionId: number) {
   }
 }
 
-/** Disconnects the viewers, so they reconnect to another server, and stops listening. */
+/** Drops the viewers' connections, so they reconnect to another server, and stops listening. */
 export async function closeLive() {
-  live.disconnectSockets(true)
+  // Closing the connections, not disconnecting the viewers: a page that is told
+  // "you are disconnected" on purpose does not try to reconnect.
+  live.engine.close()
   live.of('/').adapter.close()
   await adapterPool.end()
 }

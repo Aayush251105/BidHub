@@ -3,6 +3,9 @@ name: bidhub
 services:
   postgres:
     image: postgres:17
+    # If a backend vanishes in the middle of saving a bid, give up its lock after 5 seconds.
+    # Otherwise Postgres might not notice for minutes, and that auction would be stuck.
+    command: postgres -c idle_in_transaction_session_timeout=5s
     environment:
       POSTGRES_USER: bidhub
       POSTGRES_PASSWORD: bidhub
@@ -17,6 +20,14 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+
+  # One address for the three backends. They run on your computer, on ports 3001 to 3003.
+  nginx:
+    image: nginx:1.29-alpine
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
 
 volumes:
   postgres-data:

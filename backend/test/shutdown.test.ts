@@ -3,7 +3,7 @@
  *
  * Edge cases:
  * - A bid is being saved when the server is told to stop: it is still saved and answered.
- * - Someone is watching: they are disconnected, so their page reconnects to another server.
+ * - Someone is watching: their connection drops in a way that makes the page reconnect.
  * - A new request after stopping is refused, so the load balancer sends it elsewhere.
  */
 import { randomUUID } from 'node:crypto'
@@ -30,6 +30,7 @@ test('stopping finishes the bid in progress, disconnects viewers and refuses new
   const viewer = io(address)
   await new Promise<void>((resolve) => viewer.on('connect', () => resolve()))
   const disconnected = new Promise((resolve) => viewer.on('disconnect', resolve))
+  const reconnecting = new Promise((resolve) => viewer.io.on('reconnect_attempt', resolve))
 
   // Slow down saving, so the bid is still in progress when the server is told to stop.
   const originalTransaction = db.transaction.bind(db)
@@ -50,8 +51,10 @@ test('stopping finishes the bid in progress, disconnects viewers and refuses new
   // Not awaited: a connection kept open for reuse can keep it waiting for a minute.
   void app.close()
 
-  await disconnected
-  viewer.disconnect() // stop it from trying to reconnect
+  // "transport close" makes the page reconnect. "io server disconnect" would not.
+  expect(await disconnected).toBe('transport close')
+  await reconnecting
+  viewer.disconnect() // stop it from trying again
   expect(await (await bid).json()).toEqual({ status: 'ACCEPTED' })
   // Refused outright, or answered "503 unavailable" on a connection that was already open.
   const answer = await fetch(`${address}/health`).then(

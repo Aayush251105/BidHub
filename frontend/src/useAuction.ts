@@ -10,7 +10,9 @@ export function useAuction(auctionId: number) {
   const [clockOffset, setClockOffset] = useState(0)
 
   useEffect(() => {
-    const socket = io()
+    // WebSocket only: one connection that stays on one backend. The default first sends
+    // several separate requests, which Nginx could spread over different backends.
+    const socket = io({ transports: ['websocket'] })
 
     function receive(latest: Auction | null) {
       if (latest) setClockOffset(new Date(latest.serverTime).getTime() - Date.now())
