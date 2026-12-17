@@ -1,20 +1,26 @@
 # BidHub
 
-A live auction. People bid, everyone watching sees the true price, and when time runs out the highest bidder wins. It is built to stay correct when hundreds of people bid in the last few seconds.
+A live auction. People bid, everyone watching sees the true price, and when time runs out the highest bidder wins. Three backends run behind a load balancer, so any one of them can stop without losing a bid.
 
-**Stack:** Node and TypeScript, Fastify, Socket.IO, Drizzle ORM, PostgreSQL, React and Vite.
+**Stack:** Node and TypeScript, Fastify, Socket.IO, Drizzle ORM, PostgreSQL, Nginx, React and Vite.
+
+```
+Browser ──→ Vite (5173) ──→ Nginx (8080) ──→ backend 3001 ─┐
+                                        ├──→ backend 3002 ─┼──→ PostgreSQL (5432)
+                                        └──→ backend 3003 ─┘
+```
 
 ## Set up
 
-You need [Node 26](https://nodejs.org) and [Docker Desktop](https://www.docker.com/products/docker-desktop/), with Docker running. Ports 3000, 5173 and 5432 must be free.
+You need [Node 26](https://nodejs.org) and [Docker Desktop](https://www.docker.com/products/docker-desktop/), with Docker running. Ports 3001 to 3003, 5173, 5432 and 8080 must be free.
 
-**1. Start the database**, from the project folder:
+**1. Start the database and Nginx**, from the project folder:
 
 ```bash
 docker compose up -d --wait
 ```
 
-**2. Prepare and start the backend:**
+**2. Prepare and start the three backends:**
 
 ```bash
 cd backend
@@ -22,8 +28,10 @@ npm install
 cp .env.example .env
 npm run db:push
 npm run db:seed
-npm run dev
+npm run start:3
 ```
+
+Ctrl+C stops all three.
 
 **3. Start the frontend**, in a second terminal:
 
@@ -35,71 +43,91 @@ npm run dev
 
 **4. Open http://localhost:5173** and sign in. The password is `bidhub123` for all three users: `asha`, `ravi` and `meera`.
 
-## Try an auction
+**While changing backend code**, run `PORT=3001 npm run dev` instead of `npm run start:3`. It restarts when a file changes, and Nginx skips the two missing backends.
+
+## Try it
 
 The sample auction, a vintage camera, runs for 24 hours. To bid against yourself, sign in as another user in a private window. Normal tabs share one sign-in.
 
-To see an auction open and close, add a two-minute one while the backend is running. It opens after 20 seconds. Run this from the project folder:
+**A two-minute auction between Asha and Ravi.** From `backend`, in a third terminal:
 
 ```bash
-docker compose exec postgres psql -U bidhub -d bidhub -c "
-  insert into auctions (item_name, starting_price_paise, min_increment_paise, starts_at, ends_at)
-  values ('Test guitar', 100000, 10000, now() + interval '20 seconds', now() + interval '140 seconds')
-  returning id"
+npm run simulate
 ```
 
-Then open `http://localhost:5173/auctions/2`, using the id it returned.
+Open the link it prints. Each bid shows which backend handled it.
+
+**Stop a backend while it runs.** In a fourth terminal:
+
+```bash
+kill -INT $(lsof -t -iTCP:3002 -sTCP:LISTEN)
+```
+
+Bidding carries on through the other two, and the page reconnects within about a second. Run `npm run start:3` again afterwards to bring all three back. It reports that 3001 and 3003 are busy, which is fine.
+
+**A load test.** `npm run load-test` sends 5,000 bids at one auction through Nginx, then checks that every answer matches what was saved. It adds 50 bidders and an auction to your database.
 
 ## Run the tests
 
-The database must be running, but the backend does not need to be. From `backend`:
+The database must be running, but the backends do not need to be. From `backend`:
 
 ```bash
 npm test
 ```
 
-The tests create their own `bidhub_test` database, so they never touch your data. Each test file starts with a list of the edge cases it covers.
+The tests create their own `bidhub_test` database, so they never touch your data. One test starts two real backends on ports 3101 and 3102. Each test file starts with a list of the edge cases it covers.
 
-## How a bid works
+## How it works
 
-1. The server reads the bidder from the signed session cookie and checks the request.
-2. The bid's arrival time is noted, and it joins the line for that auction.
-3. One worker per auction takes up to 50 bids and judges them in arrival order.
-4. The whole batch is saved in one database transaction.
-5. Only then does each bidder get an answer, and everyone watching gets the new price.
+**A bid**
 
-When time is up, the auction waits for bids still in line, then records the highest one as the winner.
+1. Nginx sends the request to any backend.
+2. The backend reads the bidder from the signed session cookie and notes the arrival time.
+3. In one transaction, it locks the auction's row, so bids on the same auction take turns, even across backends.
+4. If this bid's idempotency key was seen before, it returns the saved answer. Otherwise it judges the bid and saves the answer.
+5. After saving, the bidder gets the answer, and everyone watching gets the new price.
+
+**Live updates** go over Socket.IO. Each backend passes its updates to the others through PostgreSQL, so a viewer connected to one backend sees bids handled by another. Updates can arrive out of order, so the page keeps the one with the highest `version`.
+
+**Opening and closing.** No background job is needed. The status comes from the time: `SCHEDULED` before the start, `OPEN` until the end, `FINALIZING` for 2 seconds while bids that arrived in time finish saving, then `CLOSED`. Whoever leads then has won.
+
+**When a backend stops,** it finishes the requests it already started, and closes its viewers' connections so they reconnect elsewhere. If it crashes instead, PostgreSQL undoes its unfinished transaction. Nginx sends the failed request to another backend, and the idempotency key stops it from counting twice.
 
 | Folder | What is in it |
 | --- | --- |
-| `backend/src/bidding` | The bid rules, the line of waiting bids, and saving |
-| `backend/src/auctions` | What the page shows, live updates, opening and closing |
+| `backend/src/bidding` | The bid rules, and placing a bid |
+| `backend/src/auctions` | What the page shows, and live updates |
 | `backend/src/auth` | Passwords, sign-in and sessions |
 | `backend/src/db` | Tables and sample data |
 | `frontend/src` | The sign-in and auction pages |
+| `nginx.conf` | How requests are shared between the backends |
 
 ## Known limitations
 
-- **One backend only.** The line of waiting bids is in the server's memory, so running two backends would break arrival order. Nothing prevents a second one from starting.
-- **A crash loses bids still in line.** Their bidders never received an answer, and can safely send the same bid again.
+- **One very busy auction is slow.** 5,000 bids sent at once take about 7 seconds, over the 2 second target in the tech spec. Every bid waits its turn for the same row, so more backends do not help one auction. See the [test results](docs/RESULTS.md).
+- **Arrival order is not kept in a rush.** A bid that arrives a few milliseconds earlier can be judged after a higher one, and be told it is too low.
 - **A live update is not sent again if sending it fails.** Viewers then see the old price until the next update or until they reconnect.
-- **No "still pending" reply.** If saving is slow, the bidder waits for the answer.
+- **The backends' clocks must agree,** because each one notes arrival times. Locally they share one clock.
+- **PostgreSQL is a single point of failure.** If it stops, bidding stops.
+- **No "still pending" reply.** The page gives up after 10 seconds and asks the bidder to press again.
 - **No limit on how often one person can bid.**
 - **The page shows the latest 20 bids,** with no way to load older ones.
-- **Not tested with hundreds of real connections.** The timings in the results cover judging and saving only.
+- **No page that lists auctions, and no way to create one from the app.** Auctions are added by the seed, the simulation or SQL.
+- **`nginx.conf` is written for Docker Desktop** (Mac and Windows). On Linux, the backends' address needs changing.
 
 ## If something goes wrong
 
 | Problem | What to do |
 | --- | --- |
-| `EADDRINUSE` on port 3000 | Another backend is still running. Stop it with Ctrl+C. Ctrl+Z only pauses it and keeps the port |
-| `ECONNREFUSED` on port 5432 | The database is not running. Start Docker, then repeat step 1 |
+| `EADDRINUSE` on port 3001, 3002 or 3003 | A backend is still running. Stop it with Ctrl+C. Ctrl+Z only pauses it and keeps the port |
+| The page says the server is not available | The backends are not running. Start them with `npm run start:3` |
+| `ECONNREFUSED` on port 5432 or 8080 | Docker is not running. Start it, then repeat step 1 |
 | Signing in fails right after setup | Run `npm run db:seed` from `backend` |
-| You want to start again with clean data | Stop the backend, run `npm run db:seed`, and start it again. This deletes all auctions and bids |
+| You want to start again with clean data | Stop the backends, run `npm run db:seed`, and start them again. This deletes all auctions and bids |
 
 ## More documents
 
 - [API reference](docs/API.md)
 - [Configuration reference](docs/CONFIGURATION.md)
-- [Test results](docs/RESULTS.md): what happened with a lock, a queue and batches
+- [Test results](docs/RESULTS.md): a lock, a queue, and three backends
 - [Build plan](docs/PLAN.md)

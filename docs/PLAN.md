@@ -18,13 +18,23 @@ Tests start at step 4, where the first real rules appear.
 
 ## Part 2: stronger
 
-Done:
-
 10. **Queue and batches.** Bids wait in arrival order and are saved up to 50 at a time.
 11. **Safe retries.** A repeated request gets its original answer and never places a second bid.
 
-Left out for now, because of time:
+## Part 3: three backends
+
+Any backend may stop, so nothing important may live in one backend's memory.
+
+12. **No clock.** The status comes from the time, and whoever leads at the end has won.
+13. **No queue.** Each request locks the auction, judges its bid and saves it. This replaced step 10, trading speed for simplicity.
+14. **Stopping gently.** Each backend takes its port from a setting, and finishes its requests before exiting.
+15. **Live updates between backends,** through PostgreSQL.
+16. **Nginx in front of three backends,** with WebSocket-only live updates and a 5 second limit on silent transactions.
+17. **The page:** "Sending…" on the button, and a 10 second limit on requests.
+18. **Load test and failover checks.** See the [test results](RESULTS.md).
+
+Left out for now:
 
 - Stored live events that are sent again if delivery fails, with the spec's `outbox_events` table
-- A load test with hundreds of real connections
 - A "still pending" reply when saving takes longer than 2 seconds
+- One queue per backend, to bring back speed for one busy auction

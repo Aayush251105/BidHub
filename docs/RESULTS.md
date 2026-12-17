@@ -1,6 +1,8 @@
 # Test results
 
-How BidHub behaves when many people bid at the same moment, and what each change fixed. Measured on 15 and 16 December 2026 on an Apple silicon MacBook Air with 8 GB of memory, with PostgreSQL 17 in Docker.
+How BidHub behaves when many people bid at the same moment, and what each change fixed. Measured from 15 to 17 December 2026 on an Apple silicon MacBook Air with 8 GB of memory, with PostgreSQL 17 in Docker.
+
+Sections 1 to 4 tell the story of the single-backend version. Section 5 is the current version, with three backends.
 
 ## 1. Without a lock: wrong results
 
@@ -68,6 +70,43 @@ Every answer is now stored with the bid's own key, including rejections, so a re
 
 This is about twice the time of section 3, but still well under the 2 second target.
 
+Sections 1 to 4 measure judging and saving only, by calling `placeBid` directly, without HTTP.
+
+## 5. Three backends behind Nginx, no queue: survives a crash, but slower
+
+To survive a backend stopping, nothing important may live in one backend's memory. So the queue went, and each request now locks the auction's row, judges its bid and saves it. Live updates pass between backends through PostgreSQL.
+
+These numbers come from `npm run load-test`, through real HTTP requests: 5,000 rising bids at one auction, from 50 signed-in bidders in turn, with 200 waiting for an answer at any moment.
+
+| Version | Run | Total time | Accepted | No answer |
+| --- | --- | --- | --- | --- |
+| Three backends through Nginx | 1 | 7.61 s | 1,017 | 0 |
+| Three backends through Nginx | 2 | 7.34 s | 1,018 | 0 |
+| Three backends, one crashed halfway (`kill -9`) | 1 | 7.03 s | 1,450 | 0 |
+| One backend, without Nginx | 1 | 6.94 s | 2,662 | 0 |
+| One backend, without Nginx | 2 | 6.64 s | 2,686 | 0 |
+| **For comparison:** the queue version of section 4, one backend | 1 | **0.81 s** | **5,000** | 0 |
+| **For comparison:** the queue version of section 4, one backend | 2 | **0.84 s** | **5,000** | 0 |
+
+In every run, each bid that was told "accepted" was saved, nothing else was, and the price was the highest saved bid.
+
+What this shows:
+
+- **Correct, even through a crash.** Bids on the crashed backend were sent to another one by Nginx, and their idempotency keys stopped any from counting twice.
+- **About 9 times slower than the queue for one busy auction,** and over the 2 second target. Every bid waits its turn for the same row, with its own transaction. Three backends are no faster than one, because they all wait for that row.
+- **Arrival order is lost in a rush.** All 5,000 bids were higher than the one before, so ideally all would be accepted. Only 1,000 to 2,700 were, because a later, higher bid often got the lock first. The rest were correctly told they were too low for the price at that moment.
+
+We kept this version: it is simpler, and it survives losing a backend. The queue could come back as one queue per backend, which would bring back most of the speed.
+
+### A problem the load test found
+
+The first runs through Nginx failed 212 bids, and the second run could not even sign in. Nginx opened a new connection for every request, some took over a second under load, and a single slow connection marked a healthy backend as dead. Soon all three were marked dead. Reusing connections, and allowing 3 failures before skipping a backend, brought the failures to 0.
+
+### Stopping a backend during the two-minute simulation
+
+Backend 3002 was stopped with Ctrl+C halfway through `npm run simulate`. Every later bid went to 3001 or 3003 without an error, the repeated request still counted once, and the result matched what was saved.
+
 ## What these numbers leave out
 
-They measure judging and saving only. They do not include HTTP requests, login checks or connected viewers, which the full load test will cover.
+- The load test uses 200 connections from one computer, not hundreds of separate browsers with live pages open.
+- Everything ran on one laptop, so the backends shared a clock and the network was fast.
