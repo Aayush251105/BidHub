@@ -2,6 +2,9 @@ import type { auctions } from '../db/schema.ts'
 
 type Auction = typeof auctions.$inferSelect
 
+/** Bids that arrived just before the end may still be waiting to be saved, so we wait this long. */
+export const RESULT_DELAY_MS = 2000
+
 export interface Bid {
   bidderId: number
   amountPaise: number
@@ -16,12 +19,21 @@ export function minimumNextBid(auction: Auction) {
   return auction.currentBidPaise + auction.minIncrementPaise
 }
 
+/**
+ * Works out the status from the time, so no background job has to open or close auctions.
+ * Whoever leads once the auction is CLOSED has won.
+ */
+export function auctionStatus(auction: Auction, now: Date) {
+  const time = now.getTime()
+  if (time < auction.startsAt.getTime()) return 'SCHEDULED'
+  if (time < auction.endsAt.getTime()) return 'OPEN'
+  if (time < auction.endsAt.getTime() + RESULT_DELAY_MS) return 'FINALIZING'
+  return 'CLOSED'
+}
+
 /** Decides whether a bid is allowed. It only decides: saving the bid happens elsewhere. */
 export function judgeBid(auction: Auction, bid: Bid, now: Date): BidResult {
-  // The winner is already decided, so nothing may change any more.
-  if (auction.status === 'CLOSED') {
-    return reject('AUCTION_CLOSED', 'This auction is closed.')
-  }
+  // `now` is when the bid arrived, so a bid that waited to be judged is never late.
   if (now < auction.startsAt) {
     return reject('AUCTION_NOT_STARTED', 'This auction has not started yet.')
   }

@@ -16,7 +16,6 @@ interface WaitingBid extends ReceivedBid {
 
 /** The line of waiting bids for each auction. An auction is in here only while it has work. */
 const lines = new Map<number, WaitingBid[]>()
-const bidsInProgress = new Set<Promise<unknown>>()
 
 /**
  * Puts a bid in line and answers once it has been judged and saved. The answer is
@@ -40,16 +39,7 @@ export function placeBid(auctionId: number, bid: BidRequest): Promise<BidResult 
     lines.set(auctionId, line)
     void workThroughLine(auctionId, line)
   }
-
-  bidsInProgress.add(promise)
-  const remove = () => bidsInProgress.delete(promise)
-  promise.then(remove, remove)
   return promise
-}
-
-/** An auction must not close while bids that arrived in time are still in line. */
-export async function waitForBidsInProgress() {
-  await Promise.allSettled(bidsInProgress)
 }
 
 /** The only worker for this auction. It takes one batch at a time until nobody is waiting. */

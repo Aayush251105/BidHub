@@ -8,7 +8,7 @@
  * - Many bids at once share updates: the one with the highest version matches the database.
  * - Someone loses their connection and misses a bid: they catch up after rejoining.
  * - Someone sends nonsense instead of an auction id: the server keeps working.
- * - The auction closes: viewers get the final result.
+ * - Someone joins after the auction has closed: they see the winner.
  */
 import { randomUUID } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
@@ -16,7 +16,6 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { io, type Socket } from 'socket.io-client'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest'
 import { app } from '../src/app.ts'
-import { closeDueAuctions } from '../src/auctions/clock.ts'
 import type { getAuctionView } from '../src/auctions/view.ts'
 import { db } from '../src/db/client.ts'
 import { auctions } from '../src/db/schema.ts'
@@ -146,13 +145,11 @@ test('nonsense instead of an auction id does not break the server', async () => 
   expect((await watch(CAMERA)).snapshot.itemName).toBe('Camera')
 })
 
-test('viewers are told when the auction closes', async () => {
+test('someone who joins after the end sees the winner', async () => {
   await bid(ASHA, 100_000)
-  const { updates } = await watch(CAMERA)
-  await db.update(auctions).set({ endsAt: new Date() })
-  await closeDueAuctions()
+  await db.update(auctions).set({ endsAt: new Date(Date.now() - 60_000) })
 
-  await expect.poll(() => updates.at(-1)).toMatchObject({
+  expect((await watch(CAMERA)).snapshot).toMatchObject({
     status: 'CLOSED',
     leaderName: 'Bidder 1',
     currentBidPaise: 100_000,

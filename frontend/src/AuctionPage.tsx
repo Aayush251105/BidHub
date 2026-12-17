@@ -5,6 +5,20 @@ import type { Auction, Bidder } from './types.ts'
 import { useAuction } from './useAuction.ts'
 import { useNow } from './useNow.ts'
 
+// Must match RESULT_DELAY_MS in the backend's rules.ts.
+const RESULT_DELAY_MS = 2000
+
+type Status = 'SCHEDULED' | 'OPEN' | 'FINALIZING' | 'CLOSED'
+
+/** The same rule as the backend, so the page moves on by itself as time passes. */
+function statusAt(auction: Auction, serverNow: number): Status {
+  if (serverNow < new Date(auction.startsAt).getTime()) return 'SCHEDULED'
+  const end = new Date(auction.endsAt).getTime()
+  if (serverNow < end) return 'OPEN'
+  if (serverNow < end + RESULT_DELAY_MS) return 'FINALIZING'
+  return 'CLOSED'
+}
+
 interface Props {
   auctionId: number
   bidder: Bidder
@@ -22,9 +36,9 @@ export function AuctionPage({ auctionId, bidder, onLogout }: Props) {
   // Covers a bid placed from another tab.
   if (auction.leaderId === bidder.id && !hasBid) setHasBid(true)
 
+  const status = statusAt(auction, serverNow)
   const startsIn = new Date(auction.startsAt).getTime() - serverNow
   const endsIn = new Date(auction.endsAt).getTime() - serverNow
-  const isOpen = auction.status !== 'CLOSED' && startsIn <= 0 && endsIn > 0
 
   return (
     <main className="card">
@@ -46,15 +60,20 @@ export function AuctionPage({ auctionId, bidder, onLogout }: Props) {
       <p>{auction.leaderName ? `Highest bid, by ${auction.leaderName}` : 'Starting price, no bids yet'}</p>
 
       <p className="time">
-        {auction.status === 'CLOSED' && resultText(auction)}
-        {auction.status !== 'CLOSED' && startsIn > 0 && `Starts in ${formatTimeLeft(startsIn)}`}
-        {isOpen && `Ends in ${formatTimeLeft(endsIn)}`}
-        {auction.status !== 'CLOSED' && endsIn <= 0 && 'Bidding has ended. Waiting for the result…'}
+        {status === 'SCHEDULED' && `Starts in ${formatTimeLeft(startsIn)}`}
+        {status === 'OPEN' && `Ends in ${formatTimeLeft(endsIn)}`}
+        {status === 'FINALIZING' && 'Bidding has ended. Confirming the result…'}
+        {status === 'CLOSED' && resultText(auction)}
       </p>
-      <OwnStatus auction={auction} bidderId={bidder.id} hasBid={hasBid} />
+      <OwnStatus
+        auction={auction}
+        bidderId={bidder.id}
+        hasBid={hasBid}
+        isClosed={status === 'CLOSED'}
+      />
 
-      {auction.status !== 'CLOSED' && (
-        <BidForm auction={auction} disabled={!isOpen} onAccepted={() => setHasBid(true)} />
+      {status !== 'CLOSED' && (
+        <BidForm auction={auction} disabled={status !== 'OPEN'} onAccepted={() => setHasBid(true)} />
       )}
 
       <h2>Latest bids</h2>
@@ -82,12 +101,13 @@ interface OwnStatusProps {
   auction: Auction
   bidderId: number
   hasBid: boolean
+  isClosed: boolean
 }
 
-function OwnStatus({ auction, bidderId, hasBid }: OwnStatusProps) {
+function OwnStatus({ auction, bidderId, hasBid, isClosed }: OwnStatusProps) {
   const isLeading = auction.leaderId === bidderId
 
-  if (auction.status === 'CLOSED') {
+  if (isClosed) {
     if (isLeading) return <p className="good">You won!</p>
     return auction.leaderId !== null && <p>You did not win this auction.</p>
   }

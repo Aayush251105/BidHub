@@ -1,7 +1,6 @@
 export interface Auction {
   id: number
   itemName: string
-  status: 'SCHEDULED' | 'OPEN' | 'FINALIZING' | 'CLOSED'
   startsAt: string
   endsAt: string
   startingPricePaise: number

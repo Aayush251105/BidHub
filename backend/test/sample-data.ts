@@ -33,7 +33,6 @@ export async function addAuction(changes: Partial<typeof auctions.$inferInsert> 
     minIncrementPaise: 10_000,
     startsAt: new Date(Date.now() - MINUTE),
     endsAt: new Date(Date.now() + MINUTE),
-    status: 'OPEN',
     ...changes,
   })
 }

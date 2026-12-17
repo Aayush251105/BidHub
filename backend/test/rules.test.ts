@@ -7,10 +7,10 @@
  * - The leader tries to outbid themselves.
  * - A bid arrives one millisecond before the start, or exactly at the start.
  * - A bid arrives one millisecond before the end, or exactly at the end.
- * - The auction is already closed.
+ * - The status one millisecond either side of the start, the end, and the result two seconds later.
  */
 import { expect, test } from 'vitest'
-import { judgeBid } from '../src/bidding/rules.ts'
+import { auctionStatus, judgeBid } from '../src/bidding/rules.ts'
 
 const ASHA = 1
 const RAVI = 2
@@ -26,11 +26,9 @@ const newAuction = {
   minIncrementPaise: 10_000,
   startsAt: start,
   endsAt: end,
-  status: 'OPEN' as const,
   version: 0,
   currentBidPaise: null,
   leaderId: null,
-  winnerBidId: null,
 }
 const ledByAsha = { ...newAuction, currentBidPaise: 150_000, leaderId: ASHA }
 
@@ -79,8 +77,15 @@ test('bidding stops exactly at the end time', () => {
   expect(judgeBid(newAuction, bid, end)).toMatchObject({ code: 'AUCTION_ENDED' })
 })
 
-test('a closed auction takes no bids', () => {
-  const closed = { ...ledByAsha, status: 'CLOSED' as const }
-  const result = judgeBid(closed, { bidderId: RAVI, amountPaise: 200_000 }, during)
-  expect(result).toMatchObject({ code: 'AUCTION_CLOSED' })
+test('the status follows the clock', () => {
+  const at = (time: Date, change: number) =>
+    auctionStatus(newAuction, new Date(time.getTime() + change))
+
+  expect(at(start, -1)).toBe('SCHEDULED')
+  expect(at(start, 0)).toBe('OPEN')
+  expect(at(end, -1)).toBe('OPEN')
+  // Time is up, but bids that arrived in time may still be waiting to be saved.
+  expect(at(end, 0)).toBe('FINALIZING')
+  expect(at(end, 1999)).toBe('FINALIZING')
+  expect(at(end, 2000)).toBe('CLOSED')
 })

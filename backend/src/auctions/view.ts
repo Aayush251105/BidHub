@@ -1,5 +1,5 @@
 import { desc, eq } from 'drizzle-orm'
-import { minimumNextBid } from '../bidding/rules.ts'
+import { auctionStatus, minimumNextBid } from '../bidding/rules.ts'
 import { db } from '../db/client.ts'
 import { auctions, bids, users } from '../db/schema.ts'
 
@@ -29,13 +29,15 @@ export async function getAuctionView(auctionId: number) {
         .orderBy(desc(bids.createdAt), desc(bids.id))
         .limit(RECENT_BIDS)
 
+      const now = new Date()
       return {
         ...row.auction,
+        status: auctionStatus(row.auction, now),
         leaderName: row.leaderName,
         nextMinimumPaise: minimumNextBid(row.auction),
         recentBids,
         // Lets the page correct its countdown if the viewer's own clock is wrong.
-        serverTime: new Date(),
+        serverTime: now,
       }
     },
     // Both queries see the same moment, so the price always matches the history.

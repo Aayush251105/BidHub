@@ -12,7 +12,6 @@
  * - A batch is saved but the database's reply is lost: nobody is told "rejected".
  */
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { closeDueAuctions } from '../src/auctions/clock.ts'
 import { placeBid } from '../src/bidding/place-bid.ts'
 import { db } from '../src/db/client.ts'
 import { auctions, bids } from '../src/db/schema.ts'
@@ -23,6 +22,7 @@ const GUITAR = 2
 const ASHA = 1
 const RAVI = 2
 const ACCEPTED = { status: 'ACCEPTED' }
+const HOUR = 60 * 60 * 1000
 
 beforeEach(async () => {
   await emptyTables()
@@ -66,8 +66,7 @@ test('a rejected bid keeps its original reason', async () => {
 test('a bid keeps its answer after the auction has closed', async () => {
   const bid = newBid(ASHA, 100_000)
   await placeBid(CAMERA, bid)
-  await db.update(auctions).set({ endsAt: new Date() })
-  await closeDueAuctions()
+  await db.update(auctions).set({ endsAt: new Date(Date.now() - HOUR) })
 
   expect(await placeBid(CAMERA, bid)).toEqual(ACCEPTED)
 })

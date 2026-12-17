@@ -8,7 +8,6 @@ import {
   text,
   timestamp,
   unique,
-  type AnyPgColumn,
 } from 'drizzle-orm/pg-core'
 
 // table users
@@ -29,23 +28,14 @@ export const auctions = pgTable(
     minIncrementPaise: bigint('min_increment_paise', { mode: 'number' }).notNull(),
     startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
     endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
-    status: text('status', { enum: ['SCHEDULED', 'OPEN', 'FINALIZING', 'CLOSED'] })
-      .notNull()
-      .default('SCHEDULED'),
     // Goes up by one with every change, so we can tell whether a copy is out of date.
     version: integer('version').notNull().default(0),
     // Empty until someone bids.
     currentBidPaise: bigint('current_bid_paise', { mode: 'number' }),
+    // Whoever leads when time runs out is the winner. Empty until someone bids.
     leaderId: integer('leader_id').references(() => users.id),
-    // Empty until the auction closes, and stays empty if nobody bid.
-    winnerBidId: integer('winner_bid_id').references((): AnyPgColumn => bids.id),
   },
   (table) => [
-    index('auctions_status_ends_at_idx').on(table.status, table.endsAt),
-    check(
-      'auctions_status_valid',
-      sql`${table.status} in ('SCHEDULED', 'OPEN', 'FINALIZING', 'CLOSED')`,
-    ),
     check(
       'auctions_amounts_positive',
       sql`${table.startingPricePaise} > 0 and ${table.minIncrementPaise} > 0 and ${table.currentBidPaise} > 0`,

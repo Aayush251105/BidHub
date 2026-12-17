@@ -21,7 +21,6 @@ await db.insert(auctions).values({
   minIncrementPaise: 10_000,
   startsAt: new Date(),
   endsAt: new Date(Date.now() + 24 * HOUR),
-  status: 'OPEN',
 })
 
 console.log('Added 3 users and 1 auction')

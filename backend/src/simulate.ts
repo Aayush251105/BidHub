@@ -171,7 +171,6 @@ console.log(`Saved bids:    ${result.recentBids.length}`)
 // Compare what the bidders were told with what the server saved.
 const isCorrect =
   result.leaderName === leader.name &&
-  result.winnerBidId === result.recentBids[0]?.id &&
   result.currentBidPaise === result.recentBids[0]?.amountPaise &&
   result.recentBids.length === acceptedBids
 console.log(isCorrect ? '✅ Every answer matches what was saved\n' : '❌ The result does not match\n')
