@@ -1,77 +1,97 @@
-import { setTimeout as delay } from 'node:timers/promises'
+import { and, eq } from 'drizzle-orm'
 import { sendAuctionUpdate } from '../auctions/live.ts'
-import type { BidResult } from './rules.ts'
-import { saveBatch, type BidRequest, type ReceivedBid } from './save-batch.ts'
+import { db } from '../db/client.ts'
+import { auctions, bidRequests, bids } from '../db/schema.ts'
+import { judgeBid, type Bid, type BidResult } from './rules.ts'
 
-const BATCH_SIZE = Number(process.env.BATCH_SIZE ?? 50)
-const BATCH_WAIT_MS = Number(process.env.BATCH_WAIT_MS ?? 5)
-const MAX_WAITING_BIDS = 10_000
-const SAVE_ATTEMPTS = 5
-const RETRY_WAIT_MS = 200
-
-interface WaitingBid extends ReceivedBid {
-  resolve: (result: BidResult | null) => void
-  reject: (error: unknown) => void
+export interface BidRequest extends Bid {
+  /** Identifies this bid, so that sending it twice places it only once. */
+  idempotencyKey: string
 }
-
-/** The line of waiting bids for each auction. An auction is in here only while it has work. */
-const lines = new Map<number, WaitingBid[]>()
 
 /**
- * Puts a bid in line and answers once it has been judged and saved. The answer is
- * `null` if the auction does not exist. There is no `await` before the bid joins the
- * line, so bids are always judged in the order they arrived.
+ * Judges one bid and saves the answer, then tells everyone watching if the price changed.
+ * Returns `null` if the auction does not exist. Any server can run this: the row lock
+ * makes bids on the same auction take turns, even when they arrive at different servers.
  */
-export function placeBid(auctionId: number, bid: BidRequest): Promise<BidResult | null> {
-  const line = lines.get(auctionId) ?? []
-  if (line.length >= MAX_WAITING_BIDS) {
-    return Promise.resolve({
-      status: 'REJECTED',
-      code: 'BID_PROCESSING_BUSY',
-      message: 'Too many bids are waiting. Please try again.',
+export async function placeBid(auctionId: number, bid: BidRequest) {
+  // Noted before waiting for the lock, so waiting never makes a bid late.
+  const receivedAt = new Date()
+  const result = await saveBid(auctionId, bid, receivedAt)
+
+  if (result?.status === 'ACCEPTED') void sendAuctionUpdate(auctionId)
+  return result
+}
+
+/** Everything in here is saved together, or not at all. */
+async function saveBid(auctionId: number, bid: BidRequest, receivedAt: Date) {
+  return db.transaction(async (tx): Promise<BidResult | null> => {
+    // "for update" locks the auction. Other bids on it wait here until we finish.
+    const [auction] = await tx
+      .select()
+      .from(auctions)
+      .where(eq(auctions.id, auctionId))
+      .for('update')
+    if (!auction) return null
+
+    // Sent before, for example because the answer was lost: give the same answer again.
+    const [earlier] = await tx
+      .select()
+      .from(bidRequests)
+      .where(
+        and(
+          eq(bidRequests.bidderId, bid.bidderId),
+          eq(bidRequests.idempotencyKey, bid.idempotencyKey),
+        ),
+      )
+    if (earlier) return repeatAnswer(earlier, auctionId, bid)
+
+    const result = judgeBid(auction, bid, receivedAt)
+    const [request] = await tx
+      .insert(bidRequests)
+      .values({
+        ...bid,
+        auctionId,
+        receivedAt,
+        status: result.status,
+        reason: result.status === 'REJECTED' ? result.code : null,
+        message: result.status === 'REJECTED' ? result.message : null,
+      })
+      .returning({ id: bidRequests.id })
+    if (result.status === 'REJECTED') return result
+
+    await tx.insert(bids).values({
+      auctionId,
+      bidderId: bid.bidderId,
+      amountPaise: bid.amountPaise,
+      requestId: request!.id,
+      // Postgres would use the time this transaction began, which is before the lock.
+      createdAt: new Date(),
     })
-  }
-
-  const { promise, resolve, reject } = Promise.withResolvers<BidResult | null>()
-  // The time is noted before waiting in line, so a busy server never makes a bid late.
-  line.push({ ...bid, receivedAt: new Date(), resolve, reject })
-  if (!lines.has(auctionId)) {
-    lines.set(auctionId, line)
-    void workThroughLine(auctionId, line)
-  }
-  return promise
+    await tx
+      .update(auctions)
+      .set({
+        currentBidPaise: bid.amountPaise,
+        leaderId: bid.bidderId,
+        version: auction.version + 1,
+      })
+      .where(eq(auctions.id, auctionId))
+    return result
+  })
 }
 
-/** The only worker for this auction. It takes one batch at a time until nobody is waiting. */
-async function workThroughLine(auctionId: number, line: WaitingBid[]) {
-  while (line.length > 0) {
-    // A full batch leaves at once. A smaller one waits a moment for others to join.
-    if (line.length < BATCH_SIZE) await delay(BATCH_WAIT_MS)
-    await processBatch(auctionId, line.splice(0, BATCH_SIZE))
+function repeatAnswer(
+  earlier: typeof bidRequests.$inferSelect,
+  auctionId: number,
+  bid: BidRequest,
+): BidResult {
+  if (earlier.auctionId !== auctionId || earlier.amountPaise !== bid.amountPaise) {
+    return {
+      status: 'REJECTED',
+      code: 'IDEMPOTENCY_CONFLICT',
+      message: 'This request was already used for a different bid.',
+    }
   }
-  lines.delete(auctionId)
-}
-
-async function processBatch(auctionId: number, batch: WaitingBid[]) {
-  try {
-    await saveAndAnswer(auctionId, batch, SAVE_ATTEMPTS)
-  } catch {
-    // Trying again did not help. Go one by one, so a single bad bid cannot spoil the rest.
-    for (const bid of batch) await saveAndAnswer(auctionId, [bid], 1).catch(bid.reject)
-  }
-}
-
-/** Trying again is safe even if the failed attempt was saved: `saveBatch` finds its answers. */
-async function saveAndAnswer(auctionId: number, batch: WaitingBid[], attempts: number) {
-  try {
-    const results = await saveBatch(auctionId, batch)
-    batch.forEach((bid, index) => bid.resolve(results && results[index]!))
-    // One update for the whole batch. Bidders already have their answers.
-    if (results?.some(({ status }) => status === 'ACCEPTED')) void sendAuctionUpdate(auctionId)
-  } catch (error) {
-    console.error('Could not save a batch of bids', error)
-    if (attempts === 1) throw error
-    await delay(RETRY_WAIT_MS)
-    await saveAndAnswer(auctionId, batch, attempts - 1)
-  }
+  if (earlier.status === 'ACCEPTED') return { status: 'ACCEPTED' }
+  return { status: 'REJECTED', code: earlier.reason!, message: earlier.message! }
 }

@@ -5,11 +5,11 @@
  * - 50 people bid the same amount at once: only one may be accepted.
  * - 50 people bid different amounts at once, in a jumbled order: the price shown must
  *   be the highest accepted bid, and every accepted bid must raise it by the increment.
- * - A bid arrives in time but waits in line until after the end: it still counts.
+ * - A bid arrives in time but waits for the lock until after the end: it still counts.
  */
 import { setTimeout as delay } from 'node:timers/promises'
-import { asc } from 'drizzle-orm'
-import { afterAll, beforeEach, expect, test } from 'vitest'
+import { asc, sql } from 'drizzle-orm'
+import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 import { placeBid } from '../src/bidding/place-bid.ts'
 import { db } from '../src/db/client.ts'
 import { auctions, bids } from '../src/db/schema.ts'
@@ -18,6 +18,11 @@ import { addAuction, addBidders, emptyTables, newBid } from './sample-data.ts'
 const AUCTION_ID = 1
 const bidderIds = Array.from({ length: 50 }, (_, index) => index + 1)
 
+// Open all 10 database connections first. Otherwise the first bids run one after
+// another while connections are still opening, which can hide a race.
+beforeAll(async () => {
+  await Promise.all(Array.from({ length: 10 }, () => db.execute(sql`select pg_sleep(0.05)`)))
+})
 beforeEach(async () => {
   await emptyTables()
   await addBidders(50)

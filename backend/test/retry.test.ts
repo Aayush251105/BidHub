@@ -8,8 +8,8 @@
  * - A bid is sent again after the auction has closed: the original answer.
  * - The same key is used for a different amount, or in a different auction: refused.
  * - Two people happen to use the same key: both bids count.
- * - Saving fails for a moment: the bids are tried again, in the same order.
- * - A batch is saved but the database's reply is lost: nobody is told "rejected".
+ * - Saving fails: nothing is saved, and sending the same bid again works.
+ * - A bid is saved but the database's reply is lost: sending it again says "accepted".
  */
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { placeBid } from '../src/bidding/place-bid.ts'
@@ -29,8 +29,6 @@ beforeEach(async () => {
   await addBidders(2)
   await addAuction({ itemName: 'Camera' })
   await addAuction({ itemName: 'Guitar' })
-  // These tests cause failures on purpose, so keep them out of the output.
-  vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => vi.restoreAllMocks())
 afterAll(() => db.$client.end())
@@ -87,31 +85,24 @@ test('two people can use the same key', async () => {
   expect(await placeBid(CAMERA, { ...bid, bidderId: RAVI, amountPaise: 110_000 })).toEqual(ACCEPTED)
 })
 
-test('bids survive a short database failure', async () => {
-  vi.spyOn(db, 'transaction')
-    .mockRejectedValueOnce(new Error('Database is down'))
-    .mockRejectedValueOnce(new Error('Database is still down'))
+test('a failed save keeps nothing, and the bid can be sent again', async () => {
+  const bid = newBid(ASHA, 100_000)
+  vi.spyOn(db, 'transaction').mockRejectedValueOnce(new Error('Database is down'))
 
-  const answers = await Promise.all([
-    placeBid(CAMERA, newBid(ASHA, 100_000)),
-    placeBid(CAMERA, newBid(RAVI, 110_000)),
-  ])
-
-  expect(answers).toEqual([ACCEPTED, ACCEPTED])
+  await expect(placeBid(CAMERA, bid)).rejects.toThrow('Database is down')
+  expect(await db.$count(bids)).toBe(0)
+  expect(await placeBid(CAMERA, bid)).toEqual(ACCEPTED)
 })
 
-test('a saved batch whose reply was lost gets its real answers', async () => {
+test('a saved bid whose reply was lost is accepted when sent again', async () => {
+  const bid = newBid(ASHA, 100_000)
   const originalTransaction = db.transaction.bind(db)
   vi.spyOn(db, 'transaction').mockImplementationOnce(async (work) => {
     await originalTransaction(work)
     throw new Error('Connection lost after saving')
   })
 
-  const answers = await Promise.all([
-    placeBid(CAMERA, newBid(ASHA, 100_000)),
-    placeBid(CAMERA, newBid(RAVI, 110_000)),
-  ])
-
-  expect(answers).toEqual([ACCEPTED, ACCEPTED])
-  expect(await db.$count(bids)).toBe(2)
+  await expect(placeBid(CAMERA, bid)).rejects.toThrow('Connection lost after saving')
+  expect(await placeBid(CAMERA, bid)).toEqual(ACCEPTED)
+  expect(await db.$count(bids)).toBe(1)
 })
