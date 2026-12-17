@@ -1,5 +1,6 @@
-// A two-minute demo: Asha and Ravi bid against each other through the real, running server.
-// Start the backend first, then run `npm run simulate` and open the link it prints.
+// A two-minute demo: Asha and Ravi bid against each other through Nginx and the three backends.
+// Start them first (see the README), then run `npm run simulate` and open the link it prints.
+// Each bid shows which backend handled it. Try stopping one backend halfway through.
 //
 // What it shows, in order:
 // - a bid before the auction opens is refused
@@ -7,6 +8,7 @@
 // - a bid that is too low, and a bid by the person already leading, are refused
 // - the same request sent twice counts as one bid
 // - quick bidding in the last seconds, then a bid that arrives too late
+// - if a bid gets no answer, it is sent again with the same key, just as the page does
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { getAuctionView } from './auctions/view.ts'
@@ -14,7 +16,8 @@ import type { BidResult } from './bidding/rules.ts'
 import { db } from './db/client.ts'
 import { auctions } from './db/schema.ts'
 
-const SERVER = 'http://127.0.0.1:3000'
+// Nginx, which passes each request to one of the three backends.
+const SERVER = 'http://127.0.0.1:8080'
 const PAGE = 'http://localhost:5173'
 const PASSWORD = 'bidhub123'
 
@@ -61,19 +64,30 @@ const auctionUrl = `${SERVER}/api/auctions/${auction!.id}`
 
 let acceptedBids = 0
 
-/** Sends a bid like the page does, and prints the answer. */
+/** Sends a bid like the page does, and prints the answer and which backend gave it. */
 async function bid(person: Person, rupees: number, idempotencyKey: string = randomUUID()) {
-  const response = await fetch(`${auctionUrl}/bids`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: person.cookie },
-    body: JSON.stringify({ amountPaise: rupees * 100, idempotencyKey }),
-  })
-  if (!response.ok) throw new Error(`The server answered ${response.status} to a bid.`)
+  for (let attempt = 1; ; attempt++) {
+    const response = await fetch(`${auctionUrl}/bids`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: person.cookie },
+      body: JSON.stringify({ amountPaise: rupees * 100, idempotencyKey }),
+    }).catch(() => null)
 
-  const result = (await response.json()) as BidResult
-  const answer = result.status === 'ACCEPTED' ? '✅ accepted' : `❌ ${result.message}`
-  console.log(`   ${person.name} bids ${formatRupees(rupees)}  ${answer}`)
-  return result.status === 'ACCEPTED'
+    // No answer: the page would ask the bidder to press again, with the same key.
+    if (!response?.ok) {
+      if (attempt === 3) throw new Error('No answer after 3 attempts. Are the backends running?')
+      console.log(`   ${person.name} bids ${formatRupees(rupees)}  ⚠️ no answer, sending again`)
+      await delay(1000)
+      continue
+    }
+
+    const result = (await response.json()) as BidResult
+    const answer = result.status === 'ACCEPTED' ? '✅ accepted' : `❌ ${result.message}`
+    // Nginx adds the address of the backend that answered, such as "192.168.65.254:3002".
+    const backend = response.headers.get('x-backend')?.split(':').pop()
+    console.log(`   ${person.name} bids ${formatRupees(rupees)}  ${answer}  (backend ${backend})`)
+    return result.status === 'ACCEPTED'
+  }
 }
 
 async function getAuction() {

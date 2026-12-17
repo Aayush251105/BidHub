@@ -9,6 +9,7 @@
     "db:push": "drizzle-kit push",
     "db:seed": "node --env-file=.env src/db/seed.ts",
     "simulate": "node --env-file=.env src/simulate.ts",
+    "load-test": "node --env-file=.env src/load-test.ts",
     "test": "vitest run"
   },
   "dependencies": {
