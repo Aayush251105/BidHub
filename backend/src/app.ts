@@ -21,6 +21,10 @@ const bidSchema = z.object({
 export const app = Fastify({ logger: process.env.NODE_ENV !== 'test' })
 
 live.attach(app.server)
+// Open live connections would stop the server from closing. Viewers reconnect to another server.
+app.addHook('preClose', async () => {
+  live.disconnectSockets(true)
+})
 app.register(cookie, { secret: process.env.SESSION_SECRET! })
 
 app.setErrorHandler((error: FastifyError | ZodError, request, reply) => {
