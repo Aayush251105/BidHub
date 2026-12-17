@@ -10,8 +10,17 @@ export class ApiError extends Error {
   }
 }
 
+// A normal answer takes a fraction of a second. Without a limit, a lost request would wait forever.
+const TIME_LIMIT_MS = 10_000
+
 async function send<Answer>(url: string, options?: RequestInit): Promise<Answer> {
-  const response = await fetch(url, options)
+  let response: Response
+  try {
+    response = await fetch(url, { ...options, signal: AbortSignal.timeout(TIME_LIMIT_MS) })
+  } catch {
+    // No answer at all: the network failed, or the time limit passed.
+    throw new Error('The server did not answer. Please try again.')
+  }
   const answer = response.status === 204 ? null : await response.json().catch(() => null)
   if (!response.ok) {
     throw new ApiError(response.status, answer?.message ?? 'The server is not available right now.')

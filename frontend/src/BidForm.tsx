@@ -59,7 +59,7 @@ export function BidForm({ auction, disabled, onAccepted }: Props) {
           required
         />
       </label>
-      <button disabled={disabled || isSending}>Place bid</button>
+      <button disabled={disabled || isSending}>{isSending ? 'Sending…' : 'Place bid'}</button>
       {error && (
         <p className="bad" role="status">
           {error}
