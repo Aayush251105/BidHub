@@ -12,6 +12,8 @@ Browser ──→ Vite (5173) ──→ Nginx (8080) ──→ backend 3001 ─�
 
 ## Set up
 
+The short version is below. [Running BidHub](docs/RUNNING.md) has the full guide, including how to add, stop and remove backends.
+
 You need [Node 26](https://nodejs.org) and [Docker Desktop](https://www.docker.com/products/docker-desktop/), with Docker running. Ports 3001 to 3003, 5173, 5432 and 8080 must be free.
 
 **1. Start the database and Nginx**, from the project folder:
@@ -130,6 +132,7 @@ The tests create their own `bidhub_test` database, so they never touch your data
 
 ## More documents
 
+- [Running BidHub](docs/RUNNING.md): starting, checking, and adding or removing backends
 - [API reference](docs/API.md)
 - [Configuration reference](docs/CONFIGURATION.md)
 - [Test results](docs/RESULTS.md): a lock, a queue, and three backends
