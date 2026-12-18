@@ -10,7 +10,6 @@
  * - Someone sends nonsense instead of an auction id: the server keeps working.
  * - Someone joins after the auction has closed: they see the winner.
  */
-import { randomUUID } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { io, type Socket } from 'socket.io-client'
@@ -71,7 +70,7 @@ async function bid(bidderId: number, amountPaise: number) {
     method: 'POST',
     url: `/api/auctions/${CAMERA}/bids`,
     cookies: { bidhub_session: app.signCookie(String(bidderId)) },
-    payload: { amountPaise, idempotencyKey: randomUUID() },
+    payload: { amountPaise },
   })
   return response.json()
 }

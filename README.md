@@ -84,14 +84,16 @@ The tests create their own `bidhub_test` database, so they never touch your data
 1. Nginx sends the request to any backend.
 2. The backend reads the bidder from the signed session cookie and notes the arrival time.
 3. In one transaction, it locks the auction's row, so bids on the same auction take turns, even across backends.
-4. If this bid's idempotency key was seen before, it returns the saved answer. Otherwise it judges the bid and saves the answer.
+4. It judges the bid. If accepted, it saves the bid and the new price.
 5. After saving, the bidder gets the answer, and everyone watching gets the new price.
+
+**The same bid sent twice never counts twice.** If the first copy was saved, the second finds its bidder already leading, or below the new minimum if someone has outbid them since. The second copy is refused, with that reason.
 
 **Live updates** go over Socket.IO. Each backend passes its updates to the others through PostgreSQL, so a viewer connected to one backend sees bids handled by another. Updates can arrive out of order, so the page keeps the one with the highest `version`.
 
 **Opening and closing.** No background job is needed. The status comes from the time: `SCHEDULED` before the start, `OPEN` until the end, `FINALIZING` for 2 seconds while bids that arrived in time finish saving, then `CLOSED`. Whoever leads then has won.
 
-**When a backend stops,** it finishes the requests it already started, and closes its viewers' connections so they reconnect elsewhere. If it crashes instead, PostgreSQL undoes its unfinished transaction. Nginx sends the failed request to another backend, and the idempotency key stops it from counting twice.
+**When a backend stops,** it finishes the requests it already started, and closes its viewers' connections so they reconnect elsewhere. If it crashes instead, PostgreSQL undoes its unfinished transaction, and Nginx sends the failed request to another backend. That is safe for the reason above.
 
 | Folder | What is in it |
 | --- | --- |
@@ -109,7 +111,8 @@ The tests create their own `bidhub_test` database, so they never touch your data
 - **A live update is not sent again if sending it fails.** Viewers then see the old price until the next update or until they reconnect.
 - **The backends' clocks must agree,** because each one notes arrival times. Locally they share one clock.
 - **PostgreSQL is a single point of failure.** If it stops, bidding stops.
-- **No "still pending" reply.** The page gives up after 10 seconds and asks the bidder to press again.
+- **No "still pending" reply.** The page gives up after 10 seconds, and the bidder has to check the latest bids to see whether theirs counted.
+- **A bid sent again gets a confusing answer.** If the first copy was saved, the second is refused as "already leading" or "too low", although the bid did count.
 - **No limit on how often one person can bid.**
 - **The page shows the latest 20 bids,** with no way to load older ones.
 - **No page that lists auctions, and no way to create one from the app.** Auctions are added by the seed, the simulation or SQL.

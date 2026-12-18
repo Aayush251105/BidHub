@@ -6,7 +6,6 @@
  * - Someone is watching: their connection drops in a way that makes the page reconnect.
  * - A new request after stopping is refused, so the load balancer sends it elsewhere.
  */
-import { randomUUID } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { io } from 'socket.io-client'
@@ -44,7 +43,7 @@ test('stopping finishes the bid in progress, disconnects viewers and refuses new
       'content-type': 'application/json',
       cookie: `bidhub_session=${app.signCookie('1')}`,
     },
-    body: JSON.stringify({ amountPaise: 100_000, idempotencyKey: randomUUID() }),
+    body: JSON.stringify({ amountPaise: 100_000 }),
   })
   await delay(50)
 

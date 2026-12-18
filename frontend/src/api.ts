@@ -43,6 +43,5 @@ export const logout = () => send('/api/logout', { method: 'POST' })
 
 export const getBidder = (auctionId: number) => send<Bidder>(`/api/auctions/${auctionId}/me`)
 
-/** Sending the same key again returns the same answer, so a bid never counts twice. */
-export const placeBid = (auctionId: number, amountPaise: number, idempotencyKey: string) =>
-  post<BidResult>(`/api/auctions/${auctionId}/bids`, { amountPaise, idempotencyKey })
+export const placeBid = (auctionId: number, amountPaise: number) =>
+  post<BidResult>(`/api/auctions/${auctionId}/bids`, { amountPaise })

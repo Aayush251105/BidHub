@@ -32,6 +32,7 @@ Any backend may stop, so nothing important may live in one backend's memory.
 16. **Nginx in front of three backends,** with WebSocket-only live updates and a 5 second limit on silent transactions.
 17. **The page:** "Sending…" on the button, and a 10 second limit on requests.
 18. **Load test and failover checks.** See the [test results](RESULTS.md).
+19. **No idempotency key.** The bid rules already stop a bid counting twice, so the key and the `bid_requests` table went. Each bid holds the lock for less time, and a bid sent again gets "already leading" or "too low" instead of its original answer.
 
 Left out for now:
 

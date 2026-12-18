@@ -6,7 +6,6 @@
  * - The update is over the 8 KB that Postgres can pass on directly: it still arrives.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { io, type Socket } from 'socket.io-client'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
@@ -68,7 +67,7 @@ async function bidOnServerA() {
       'content-type': 'application/json',
       cookie: `bidhub_session=${app.signCookie('1')}`,
     },
-    body: JSON.stringify({ amountPaise: 100_000, idempotencyKey: randomUUID() }),
+    body: JSON.stringify({ amountPaise: 100_000 }),
   })
   return response.json()
 }

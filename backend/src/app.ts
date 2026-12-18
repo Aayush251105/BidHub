@@ -13,8 +13,6 @@ const paramsSchema = z.object({
 })
 const bidSchema = z.object({
   amountPaise: z.number().int().positive(),
-  // Sending the same key again returns the same answer instead of placing another bid.
-  idempotencyKey: z.uuid(),
 })
 
 // Tests use this app directly. server.ts starts it for real.

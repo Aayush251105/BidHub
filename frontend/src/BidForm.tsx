@@ -12,20 +12,15 @@ interface Props {
 export function BidForm({ auction, disabled, onAccepted }: Props) {
   const [rupees, setRupees] = useState('')
   const [isSending, setIsSending] = useState(false)
-  // A bid we sent without getting an answer. Sending it again must use the same key.
-  const [unanswered, setUnanswered] = useState<{ amountPaise: number; key: string }>()
   // Only problems are shown here. An accepted bid shows as "You are leading" above.
   const [error, setError] = useState('')
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     const amountPaise = Math.round(Number(rupees) * 100)
-    // unanswered bid uses the same key so that it is not counted twice if the user presses "Place bid" again.
-    const key = unanswered?.amountPaise === amountPaise ? unanswered.key : crypto.randomUUID()
     setIsSending(true)
     try {
-      const result = await placeBid(auction.id, amountPaise, key)
-      setUnanswered(undefined)
+      const result = await placeBid(auction.id, amountPaise)
       if (result.status === 'ACCEPTED') {
         setError('')
         setRupees('')
@@ -37,8 +32,8 @@ export function BidForm({ auction, disabled, onAccepted }: Props) {
       if (failure instanceof ApiError && failure.status < 500) {
         setError(failure.message)
       } else {
-        setUnanswered({ amountPaise, key })
-        setError('We did not get an answer. Press "Place bid" again. It will not count twice.')
+        // It may have been saved anyway. The latest bids below will show it if so.
+        setError('We did not get an answer. Check the latest bids to see if your bid counted.')
       }
     } finally {
       setIsSending(false)

@@ -85,15 +85,12 @@ A wrong username and a wrong password both give `401` with the code `INVALID_CRE
 `POST /api/auctions/1/bids`
 
 ```json
-{
-  "amountPaise": 100000,
-  "idempotencyKey": "3f0c8a52-6b1e-4d7a-9c25-8e4f1a2b3c4d"
-}
+{ "amountPaise": 100000 }
 ```
 
-`idempotencyKey` is a UUID that you create for each new bid. If no answer arrives, send the same request again with the **same key**: you get the original answer, and the bid never counts twice. In Postman, use `{{$guid}}` to create a new key each time.
+**Sending the same bid again is safe.** If the first copy was saved, the second is refused, with `ALREADY_LEADING`, or `BID_TOO_LOW` if someone has outbid you since. So it never counts twice, but its answer does not say that the first copy was accepted. Check `recentBids` to find out.
 
-Because of this key, Nginx may also send a bid to a second backend by itself, if the first one fails while handling it.
+For the same reason, Nginx may send a bid to a second backend by itself, if the first one fails while handling it.
 
 The bidder always comes from the session cookie. A bidder id in the request is ignored.
 
@@ -117,7 +114,6 @@ Every bid that was judged returns `200`, whether it was accepted or not:
 | `ALREADY_LEADING` | This bidder is already the highest |
 | `AUCTION_NOT_STARTED` | It arrived before the start time |
 | `AUCTION_ENDED` | It arrived at or after the end time |
-| `IDEMPOTENCY_CONFLICT` | The key was already used for a different amount or auction |
 
 ## Errors
 
@@ -128,11 +124,11 @@ Errors contain a `message`, and some also have a `code`.
 | `400` | A field is missing or invalid, or the JSON is broken |
 | `401` | Nobody is signed in (`UNAUTHENTICATED`), or the sign-in details are wrong |
 | `404` | The auction does not exist |
-| `500` | Something went wrong on the server, for example the database is down. Sending a bid again with the same key is safe |
+| `500` | Something went wrong on the server, for example the database is down. Sending the bid again is safe |
 | `502` | Nginx could not reach any backend |
 
 ```json
-{ "message": "Check these fields: amountPaise, idempotencyKey." }
+{ "message": "Check these fields: amountPaise." }
 ```
 
 ## Live updates

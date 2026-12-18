@@ -3,7 +3,6 @@
 // It adds 50 bidders (load1 to load50) and a new auction to the database in .env.
 //
 // Settings, all optional:  BIDS=5000  AT_ONCE=200  SERVER=http://127.0.0.1:8080
-import { randomUUID } from 'node:crypto'
 import { count, eq, max } from 'drizzle-orm'
 import { hashPassword } from './auth/password.ts'
 import type { BidResult } from './bidding/rules.ts'
@@ -65,10 +64,7 @@ async function sendBid(index: number) {
   const response = await fetch(`${SERVER}/api/auctions/${auctionId}/bids`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', cookie: cookies[index % BIDDERS]! },
-    body: JSON.stringify({
-      amountPaise: 100_000 + index * INCREMENT_PAISE,
-      idempotencyKey: randomUUID(),
-    }),
+    body: JSON.stringify({ amountPaise: 100_000 + index * INCREMENT_PAISE }),
   }).catch(() => null)
   if (!response?.ok) {
     failures++

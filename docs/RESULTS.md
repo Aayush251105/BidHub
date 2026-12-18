@@ -96,7 +96,9 @@ What this shows:
 - **About 9 times slower than the queue for one busy auction,** and over the 2 second target. Every bid waits its turn for the same row, with its own transaction. Three backends are no faster than one, because they all wait for that row.
 - **Arrival order is lost in a rush.** All 5,000 bids were higher than the one before, so ideally all would be accepted. Only 1,000 to 2,700 were, because a later, higher bid often got the lock first. The rest were correctly told they were too low for the price at that moment.
 
-We kept this version: it is simpler, and it survives losing a backend. The queue could come back as one queue per backend, which would bring back most of the speed.
+We kept this version: it is simpler, and it survives losing a backend.
+
+The idempotency key was removed after these measurements, so each bid does less while holding the lock. A bid sent twice still cannot count twice: the second copy finds its bidder leading, or below the new minimum. One run of that version, with a backend crashed halfway, took 4.30 s instead of 7.03 s, with no bids left unanswered and every check passed. That is a single run, not a full measurement. The queue could come back as one queue per backend, which would bring back most of the speed.
 
 ### A problem the load test found
 

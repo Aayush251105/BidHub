@@ -6,10 +6,9 @@
 // - a bid before the auction opens is refused
 // - two equal bids at the same moment: only one is accepted
 // - a bid that is too low, and a bid by the person already leading, are refused
-// - the same request sent twice counts as one bid
+// - the same bid sent twice counts once: the copy is refused because its bidder is leading
 // - quick bidding in the last seconds, then a bid that arrives too late
-// - if a bid gets no answer, it is sent again with the same key, just as the page does
-import { randomUUID } from 'node:crypto'
+// - if a bid gets no answer, it is sent again
 import { setTimeout as delay } from 'node:timers/promises'
 import type { getAuctionView } from './auctions/view.ts'
 import type { BidResult } from './bidding/rules.ts'
@@ -65,15 +64,15 @@ const auctionUrl = `${SERVER}/api/auctions/${auction!.id}`
 let acceptedBids = 0
 
 /** Sends a bid like the page does, and prints the answer and which backend gave it. */
-async function bid(person: Person, rupees: number, idempotencyKey: string = randomUUID()) {
+async function bid(person: Person, rupees: number) {
   for (let attempt = 1; ; attempt++) {
     const response = await fetch(`${auctionUrl}/bids`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: person.cookie },
-      body: JSON.stringify({ amountPaise: rupees * 100, idempotencyKey }),
+      body: JSON.stringify({ amountPaise: rupees * 100 }),
     }).catch(() => null)
 
-    // No answer: the page would ask the bidder to press again, with the same key.
+    // No answer. Sending it again is safe: if the first copy was saved, the rules refuse this one.
     if (!response?.ok) {
       if (attempt === 3) throw new Error('No answer after 3 attempts. Are the backends running?')
       console.log(`   ${person.name} bids ${formatRupees(rupees)}  ⚠️ no answer, sending again`)
@@ -124,8 +123,8 @@ acceptedBids++
 let [leader, challenger] = ashaWasFirst ? [asha, ravi] : [ravi, asha]
 
 /** The challenger bids enough to take the lead. */
-async function overtake(rupees: number, idempotencyKey?: string) {
-  if (!(await bid(challenger, rupees, idempotencyKey))) {
+async function overtake(rupees: number) {
+  if (!(await bid(challenger, rupees))) {
     throw new Error('This bid should have been accepted. Did someone else bid on this auction?')
   }
   acceptedBids++
@@ -150,10 +149,9 @@ await overtake(1500)
 
 await waitUntil(70)
 say(`${challenger.name}'s connection drops, so the same bid is sent twice`)
-const key = randomUUID()
-await overtake(2000, key)
-await bid(leader, 2000, key)
-console.log('   Same answer both times, but only one bid is saved')
+await overtake(2000)
+await bid(leader, 2000)
+console.log('   The copy is refused, so only one bid is saved')
 
 await waitUntil(85)
 say(`${challenger.name} bids again`)
