@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import cookie from '@fastify/cookie'
 import Fastify, { type FastifyError } from 'fastify'
 import { z, ZodError } from 'zod'
@@ -9,6 +10,8 @@ import { getSignedInUserId, NotSignedInError } from './auth/session.ts'
 import { arrivalTime } from './bidding/arrival-time.ts'
 import { placeBid } from './bidding/place-bid.ts'
 
+const BACKEND_NAME = process.env.BACKEND_NAME ?? `port ${process.env.PORT ?? 3000}`
+
 const paramsSchema = z.object({
   id: z.coerce.number().int().positive(),
 })
@@ -16,8 +19,24 @@ const bidSchema = z.object({
   amountPaise: z.number().int().positive(),
 })
 
+/**
+ * HTTPS when given a certificate, so Nginx can check it is talking to a real backend.
+ * Plain HTTP without one, as in the tests.
+ */
+function certificateFromEnv() {
+  const { TLS_CERT, TLS_KEY } = process.env
+  if (!TLS_CERT || !TLS_KEY) return null
+  return { cert: readFileSync(TLS_CERT), key: readFileSync(TLS_KEY) }
+}
+
 // Tests use this app directly. server.ts starts it for real.
-export const app = Fastify({ logger: process.env.NODE_ENV !== 'test' })
+export const app = Fastify({
+  logger: process.env.NODE_ENV !== 'test',
+  https: certificateFromEnv(),
+  // Requests come through Nginx on this computer. Believe the client address it adds in
+  // X-Forwarded-For, but only from there: anyone else could put any address in it.
+  trustProxy: 'loopback',
+})
 
 live.attach(app.server)
 // Open live connections would stop the server from closing.
@@ -40,8 +59,15 @@ app.setErrorHandler((error: FastifyError | ZodError, request, reply) => {
 
 addAuthRoutes(app)
 
-app.get('/health', () => {
-  return { status: 'ok' }
+app.get('/health', (request) => {
+  // Says which backend answered, and which client address reached it through Nginx.
+  // forwardedFor is every address the request passed through; clientIp is the one we trust.
+  return {
+    status: 'ok',
+    backend: BACKEND_NAME,
+    clientIp: request.ip,
+    forwardedFor: request.headers['x-forwarded-for'] ?? null,
+  }
 })
 
 app.get('/api/auctions/:id', async (request, reply) => {

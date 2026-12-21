@@ -5,7 +5,7 @@ import { db } from './db/client.ts'
 // Long enough for any bid in progress, which normally takes milliseconds.
 const STOP_WAIT_MS = 10_000
 
-// Each copy of the server needs its own port, such as 3001, 3002 and 3003.
+// Each copy of the server needs its own port, such as 3001 and 3002.
 const port = Number(process.env.PORT ?? 3000)
 await app.listen({ port, host: '127.0.0.1' })
 

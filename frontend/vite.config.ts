@@ -1,8 +1,9 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-// Nginx, which passes requests on to the three backends.
-const backend = 'http://127.0.0.1:8080'
+// The Nginx gateway, which passes requests on to the backends. Vite checks its certificate
+// with our Public Root CA, which the dev script hands to Node (NODE_EXTRA_CA_CERTS).
+const backend = 'https://localhost'
 
 export default defineConfig({
   plugins: [react()],

@@ -1,10 +1,10 @@
-// A two-minute demo: Asha and Ravi bid against each other through Nginx and the three backends.
+// A two-minute demo: Asha and Ravi bid against each other through Nginx and the two backends.
 // Start them first (see the README), then run `npm run simulate` and open the link it prints.
 // Each bid shows which backend handled it. Try stopping one backend halfway through.
 //
 // What it shows, in order:
 // - a bid before the auction opens is refused
-// - two equal bids at the same moment: only one is accepted
+// - two equal bids at the same moment: the one that reached Nginx first leads
 // - a bid that is too low, and a bid by the person already leading, are refused
 // - the same bid sent twice counts once: the copy is refused because its bidder is leading
 // - quick bidding in the last seconds, then a bid that arrives too late
@@ -15,8 +15,8 @@ import type { BidResult } from './bidding/rules.ts'
 import { db } from './db/client.ts'
 import { auctions } from './db/schema.ts'
 
-// Nginx, which passes each request to one of the three backends.
-const SERVER = 'http://127.0.0.1:8080'
+// Nginx, which passes each request to one of the two backends.
+const SERVER = 'https://localhost'
 const PAGE = 'http://localhost:5173'
 const PASSWORD = 'bidhub123'
 
@@ -117,10 +117,13 @@ await bid(ravi, 1000)
 // One second extra, so the page has shown that the auction opened.
 await waitUntil(OPENS_AT + 1)
 say('Bidding is open. Both bid ₹1,000 at the same moment')
-const [ashaWasFirst] = await Promise.all([bid(asha, 1000), bid(ravi, 1000)])
-acceptedBids++
-// Either one can be first, so the rest of the demo follows whoever is leading.
-let [leader, challenger] = ashaWasFirst ? [asha, ravi] : [ravi, asha]
+const answers = await Promise.all([bid(asha, 1000), bid(ravi, 1000)])
+// Usually one is accepted and the other is too low. If the one that reached Nginx second
+// was judged first, both are accepted: the earlier one takes over the tie.
+acceptedBids += answers.filter(Boolean).length
+// Either one can lead, so the rest of the demo follows whoever does.
+const opening = await getAuction()
+let [leader, challenger] = opening.leaderName === asha.name ? [asha, ravi] : [ravi, asha]
 
 /** The challenger bids enough to take the lead. */
 async function overtake(rupees: number) {

@@ -2,14 +2,15 @@
 // Start Nginx and the backends first, then run `npm run load-test`.
 // It adds 50 bidders (load1 to load50) and a new auction to the database in .env.
 //
-// Settings, all optional:  BIDS=5000  AT_ONCE=200  SERVER=http://127.0.0.1:8080
+// Settings, all optional:  BIDS=5000  AT_ONCE=200  SERVER=https://localhost:8443
 import { count, eq, max } from 'drizzle-orm'
 import { hashPassword } from './auth/password.ts'
 import type { BidResult } from './bidding/rules.ts'
 import { db } from './db/client.ts'
 import { auctions, bids, users } from './db/schema.ts'
 
-const SERVER = process.env.SERVER ?? 'http://127.0.0.1:8080'
+// Nginx's load-test door, which has no rate limits. Port 443 would refuse most of the bids.
+const SERVER = process.env.SERVER ?? 'https://localhost:8443'
 const BIDS = Number(process.env.BIDS ?? 5000)
 // How many bids are waiting for an answer at any moment.
 const AT_ONCE = Number(process.env.AT_ONCE ?? 200)

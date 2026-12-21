@@ -1,4 +1,4 @@
-/** Nginx waits 6 seconds for each of the three backends before giving up, so 30 is plenty. */
+/** Nginx waits 6 seconds for each backend before giving up, so 30 is plenty. */
 const OLDEST_MS = 30_000
 
 /**

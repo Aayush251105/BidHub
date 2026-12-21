@@ -3,13 +3,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --env-file=.env --watch src/server.ts",
-    "start:3": "PORT=3001 node --env-file=.env src/server.ts & PORT=3002 node --env-file=.env src/server.ts & PORT=3003 node --env-file=.env src/server.ts & wait",
+    "dev": "BACKEND_NAME=backend1 PORT=3001 TLS_CERT=../certs/internal/backend1.crt TLS_KEY=../certs/internal/backend1.key node --env-file=.env --watch src/server.ts",
+    "start:2": "npm run start:backend1 & npm run start:backend2 & wait",
+    "start:backend1": "BACKEND_NAME=backend1 PORT=3001 TLS_CERT=../certs/internal/backend1.crt TLS_KEY=../certs/internal/backend1.key node --env-file=.env src/server.ts",
+    "start:backend2": "BACKEND_NAME=backend2 PORT=3002 TLS_CERT=../certs/internal/backend2.crt TLS_KEY=../certs/internal/backend2.key node --env-file=.env src/server.ts",
+    "start:rogue": "BACKEND_NAME=backend1 PORT=3001 TLS_CERT=../certs/rogue/backend.crt TLS_KEY=../certs/rogue/backend.key node --env-file=.env src/server.ts",
     "typecheck": "tsc",
     "db:push": "drizzle-kit push",
     "db:seed": "node --env-file=.env src/db/seed.ts",
-    "simulate": "node --env-file=.env src/simulate.ts",
-    "load-test": "node --env-file=.env src/load-test.ts",
+    "simulate": "NODE_EXTRA_CA_CERTS=../certs/public/ca.crt node --env-file=.env src/simulate.ts",
+    "load-test": "NODE_EXTRA_CA_CERTS=../certs/public/ca.crt node --env-file=.env src/load-test.ts",
     "test": "vitest run"
   },
   "dependencies": {

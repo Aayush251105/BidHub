@@ -5,3 +5,7 @@ dist/
 *.tsbuildinfo
 .DS_Store
 CLAUDE.md
+
+# Private keys and CA bookkeeping. Recreate them with certs/make-certs.sh
+certs/**/*.key
+certs/**/*.srl

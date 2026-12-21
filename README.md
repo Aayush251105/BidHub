@@ -1,28 +1,46 @@
 # BidHub
 
-A live auction. People bid, everyone watching sees the true price, and when time runs out the highest bidder wins. Three backends run behind a load balancer, so any one of them can stop without losing a bid.
+A live auction. People bid, everyone watching sees the true price, and when time runs out the highest bidder wins. Two backends run behind a secure Nginx gateway, so either one can stop without losing a bid.
 
 **Stack:** Node and TypeScript, Fastify, Socket.IO, Drizzle ORM, PostgreSQL, Nginx, React and Vite.
 
 ```
-Browser ──→ Vite (5173) ──→ Nginx (8080) ──→ backend 3001 ─┐
-                                        ├──→ backend 3002 ─┼──→ PostgreSQL (5432)
-                                        └──→ backend 3003 ─┘
+Browser ──HTTPS──→ Nginx (443) ──HTTPS──→ backend1 (3001) ─┐
+                     │                 └→ backend2 (3002) ─┼──→ PostgreSQL (5432)
+                     └─ serves the page
 ```
+
+Nginx is the only way in. It encrypts traffic on both sides and checks each backend's certificate, sends each request to the less busy backend, moves traffic away from a failing one, and limits how fast each IP can send requests. [The secure gateway](docs/GATEWAY.md) explains it and how to test it.
 
 ## Set up
 
 The short version is below. [Running BidHub](docs/RUNNING.md) has the full guide, including how to add, stop and remove backends.
 
-You need [Node 26](https://nodejs.org) and [Docker Desktop](https://www.docker.com/products/docker-desktop/), with Docker running. Ports 3001 to 3003, 5173, 5432 and 8080 must be free.
+You need [Node 26](https://nodejs.org) and [Docker Desktop](https://www.docker.com/products/docker-desktop/), with Docker running. Ports 80, 443, 8443, 3001, 3002 and 5432 must be free.
 
-**1. Start the database and Nginx**, from the project folder:
+**1. Create the certificates, and make your Mac trust them**, from the project folder. The second line asks for your password:
+
+```bash
+./certs/make-certs.sh
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain certs/public/ca.crt
+```
+
+**2. Build the page**, which Nginx serves:
+
+```bash
+cd frontend
+npm install
+npm run build
+cd ..
+```
+
+**3. Start the database and Nginx:**
 
 ```bash
 docker compose up -d --wait
 ```
 
-**2. Prepare and start the three backends:**
+**4. Prepare and start the two backends:**
 
 ```bash
 cd backend
@@ -30,28 +48,20 @@ npm install
 cp .env.example .env
 npm run db:push
 npm run db:seed
-npm run start:3
+npm run start:2
 ```
 
-Ctrl+C stops all three.
+Ctrl+C stops both.
 
-**3. Start the frontend**, in a second terminal:
+**5. Open https://localhost** and sign in. The password is `bidhub123` for all three users: `asha`, `ravi` and `meera`.
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-**4. Open http://localhost:5173** and sign in. The password is `bidhub123` for all three users: `asha`, `ravi` and `meera`.
-
-**While changing backend code**, run `PORT=3001 npm run dev` instead of `npm run start:3`. It restarts when a file changes, and Nginx skips the two missing backends.
+**While changing code,** run `npm run dev` in `backend` instead of `start:2` (backend1, restarting when a file changes), and `npm run dev` in `frontend`, then open http://localhost:5173.
 
 ## Try it
 
 The sample auction, a vintage camera, runs for 24 hours. To bid against yourself, sign in as another user in a private window. Normal tabs share one sign-in.
 
-**A two-minute auction between Asha and Ravi.** From `backend`, in a third terminal:
+**A two-minute auction between Asha and Ravi.** From `backend`, in another terminal:
 
 ```bash
 npm run simulate
@@ -59,15 +69,17 @@ npm run simulate
 
 Open the link it prints. Each bid shows which backend handled it.
 
-**Stop a backend while it runs.** In a fourth terminal:
+**Stop a backend while it runs:**
 
 ```bash
 kill -INT $(lsof -t -iTCP:3002 -sTCP:LISTEN)
 ```
 
-Bidding carries on through the other two, and the page reconnects within about a second. Run `npm run start:3` again afterwards to bring all three back. It reports that 3001 and 3003 are busy, which is fine.
+Bidding carries on through the other one, and the page reconnects within about a second. Run `npm run start:backend2` to bring it back.
 
-**A load test.** `npm run load-test` sends 5,000 bids at one auction through Nginx, then checks that every answer matches what was saved. It adds 50 bidders and an auction to your database.
+**Prove the gateway.** With the backends stopped, run `./test-gateway.sh` from the project folder. It checks load balancing, failover, the certificate checks, rate limits and a full restart.
+
+**A load test.** `npm run load-test` sends 5,000 bids at one auction through Nginx's port 8443, which has no rate limits, then checks that every answer matches what was saved. It adds 50 bidders and an auction to your database.
 
 ## Run the tests
 
@@ -83,7 +95,7 @@ The tests create their own `bidhub_test` database, so they never touch your data
 
 **A bid**
 
-1. Nginx sends the request to any backend.
+1. Nginx decrypts the request, checks the rate limit, and sends it over a new HTTPS connection to the backend with the fewest open connections.
 2. The backend reads the bidder from the signed session cookie. It takes the arrival time from the `X-Received-At` header that Nginx adds, so a copy resent after a backend hung keeps its original time.
 3. Each backend remembers the newest price it has seen for each auction, including prices other backends share after each accepted bid. A bid that is clearly too low or too late is refused from that memory, once on arrival and again after waiting for a database connection, so it never takes the lock. The memory can only refuse, never accept.
 4. In one transaction, it locks the auction's row, so bids on the same auction take turns, even across backends.
@@ -105,7 +117,8 @@ The tests create their own `bidhub_test` database, so they never touch your data
 | `backend/src/auth` | Passwords, sign-in and sessions |
 | `backend/src/db` | Tables and sample data |
 | `frontend/src` | The sign-in and auction pages |
-| `nginx.conf` | How requests are shared between the backends |
+| `nginx.conf` | The gateway: HTTPS, load balancing, failover, rate limits |
+| `certs` | The script that creates the certificates |
 
 ## Known limitations
 
@@ -117,7 +130,8 @@ The tests create their own `bidhub_test` database, so they never touch your data
 - **No "still pending" reply.** The page gives up after 10 seconds, and the bidder has to check the latest bids to see whether theirs counted.
 - **A bid sent again gets a confusing answer.** If the first copy was saved, the second is refused as "already leading" or "too low", although the bid did count.
 - **Restart the backends after reseeding or editing an auction.** Each backend remembers auctions' prices and times, and assumes times never change and prices only rise.
-- **No limit on how often one person can bid.**
+- **Rate limits are per IP, not per person.** People behind one network address share a limit. On a Mac, all your own browser tabs count as one IP.
+- **Nginx only notices a failed backend when a request fails.** It does not check backends in the background (that needs Nginx Plus or another tool), so the first request to a dead backend is retried on the other one.
 - **The page shows the latest 20 bids,** with no way to load older ones.
 - **No page that lists auctions, and no way to create one from the app.** Auctions are added by the seed, the simulation or SQL.
 - **`nginx.conf` is written for Docker Desktop** (Mac and Windows). On Linux, the backends' address needs changing.
@@ -126,15 +140,18 @@ The tests create their own `bidhub_test` database, so they never touch your data
 
 | Problem | What to do |
 | --- | --- |
-| `EADDRINUSE` on port 3001, 3002 or 3003 | A backend is still running. Stop it with Ctrl+C. Ctrl+Z only pauses it and keeps the port |
-| The page says the server is not available | The backends are not running. Start them with `npm run start:3` |
-| `ECONNREFUSED` on port 5432 or 8080 | Docker is not running. Start it, then repeat step 1 |
+| `EADDRINUSE` on port 3001 or 3002 | A backend is still running. Stop it with Ctrl+C. Ctrl+Z only pauses it and keeps the port |
+| The browser warns about the certificate | Trust the CA (step 1), then quit and reopen the browser |
+| `502 Bad Gateway`, or the page says the server is not available | The backends are not running. Start them with `npm run start:2` |
+| https://localhost or port 5432 does not respond | Docker is not running. Start it, then repeat step 3 |
+| A blank page | Run `npm run build` in `frontend` |
 | Signing in fails right after setup | Run `npm run db:seed` from `backend` |
-| You want to start again with clean data | Stop the backends, run `npm run db:seed`, and start them again. This deletes all auctions and bids |
+| You want to start again with clean data | Stop the backends, run `npm run db:seed`, and start them again. This deletes all auctions and bids. Restarting matters: the backends remember the old prices |
 
 ## More documents
 
 - [Running BidHub](docs/RUNNING.md): starting, checking, and adding or removing backends
+- [The secure gateway](docs/GATEWAY.md): HTTPS, certificates, load balancing, failover, rate limits, and how to test them
 - [API reference](docs/API.md)
 - [Configuration reference](docs/CONFIGURATION.md)
 - [Test results](docs/RESULTS.md): a lock, a queue, and three backends

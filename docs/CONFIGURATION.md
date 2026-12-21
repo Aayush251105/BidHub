@@ -8,9 +8,11 @@ The backend reads these from `backend/.env`. Copy `.env.example` to create it, a
 | --- | --- | --- | --- |
 | `DATABASE_URL` | Yes | None | The address of the PostgreSQL database |
 | `SESSION_SECRET` | Yes | None | Signs the session cookies. Use a long random value. All backends must share it. Changing it signs everyone out |
-| `PORT` | No | `3000` | The port this backend listens on. `npm run start:3` sets 3001, 3002 and 3003 |
+| `PORT` | No | `3000` | The port this backend listens on. `npm run start:2` sets 3001 and 3002 |
+| `TLS_CERT`, `TLS_KEY` | No | None | The backend's certificate and private key. With both, it speaks only HTTPS, which Nginx needs. Without them, plain HTTP, as in the tests. The start scripts set them |
+| `BACKEND_NAME` | No | `port` and the port | Shown by `/health`, so you can tell which backend answered. The start scripts set `backend1` and `backend2` |
 
-A setting given on the command line wins over `.env`, as in `PORT=3001 npm run dev`.
+A setting given on the command line wins over `.env`, as in `PORT=3005 npm run dev`.
 
 To create a random secret:
 
@@ -23,7 +25,11 @@ openssl rand -hex 32
 `compose.yaml` runs two things:
 
 - **PostgreSQL 17**, with the user, password and database all named `bidhub`. These are for local use only. The data is kept in a Docker volume, so it survives a restart.
-- **Nginx**, at http://localhost:8080, sharing requests between the backends on ports 3001, 3002 and 3003. Its rules are in `nginx.conf`.
+- **Nginx**, the gateway, at https://localhost (port 443; port 80 redirects to it). It serves the built page and shares requests between the backends on ports 3001 and 3002. Port 8443 is the same without rate limits, for the load test. Its rules are in `nginx.conf`, and [the gateway guide](GATEWAY.md) explains them.
+
+Both restart by themselves after a crash or when Docker starts (`restart: unless-stopped`).
+
+Nginx gets only these files from your computer: `nginx.conf`, `certs/public/nginx.crt` and `.key`, `certs/internal/ca.crt`, and the built page in `frontend/dist`.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -45,7 +51,14 @@ These are set in the code or config files, not in `.env`.
 | --- | --- |
 | Each backend listens on `127.0.0.1` only | `backend/src/server.ts` |
 | A stopping backend waits at most 10 seconds for requests already started | `backend/src/server.ts` |
-| The frontend sends requests to Nginx at `127.0.0.1:8080` | `frontend/vite.config.ts` |
+| Vite, while changing the page, sends requests to Nginx at `https://localhost` | `frontend/vite.config.ts` |
+| Nginx sends each request to the backend with the fewest open connections | `nginx.conf` |
+| Nginx speaks TLS 1.2 and 1.3 only, on both sides | `nginx.conf` |
+| Nginx checks that each backend's certificate is signed by the Internal Root CA, for the name `backend.bidhub.internal` | `nginx.conf`, `certs/make-certs.sh` |
+| Rate limits per client IP: sign-in 10 a minute (5 at once), bids 10 a second (20 at once), the rest 50 a second (100 at once) | `nginx.conf` |
+| A backend believes the client address in `X-Forwarded-For` only when it comes from this computer (Nginx) | `backend/src/app.ts` |
+| The session cookie is only sent over HTTPS | `backend/src/auth/session.ts` |
+| Server certificates last 397 days, the CAs 10 years | `certs/make-certs.sh` |
 | The page gives up on a request after 10 seconds | `frontend/src/api.ts` |
 | Nginx skips a backend for 5 seconds after 3 failed attempts, and sends a failed request to the next one | `nginx.conf` |
 | Nginx gives up on a backend that has not answered an `/api/` request in 6 seconds, and sends it to the next one. Live connections keep the 60 second default, because they are quiet for 25 seconds between pings | `nginx.conf` |
@@ -63,25 +76,34 @@ Run these from `backend`:
 
 | Command | What it does |
 | --- | --- |
-| `npm run start:3` | Starts three backends, on ports 3001 to 3003. Ctrl+C stops all three |
-| `npm run dev` | Starts one backend, and restarts it when a file changes |
-| `npm run simulate` | A two-minute auction between Asha and Ravi, through Nginx |
-| `npm run load-test` | Sends 5,000 bids at one auction through Nginx and checks the result. Adds 50 bidders and an auction |
+| `npm run start:2` | Starts both backends, on ports 3001 and 3002, with HTTPS. Ctrl+C stops both |
+| `npm run start:backend1`, `start:backend2` | Starts one of them |
+| `npm run start:rogue` | Starts backend1 with a certificate Nginx does not trust, to test that Nginx refuses it |
+| `npm run dev` | Starts backend1, and restarts it when a file changes |
+| `npm run simulate` | A two-minute auction between Asha and Ravi, through https://localhost |
+| `npm run load-test` | Sends 5,000 bids at one auction through Nginx's port 8443, which has no rate limits, and checks the result. Adds 50 bidders and an auction |
 | `npm test` | Runs all the tests |
 | `npm run typecheck` | Checks the TypeScript types |
 | `npm run db:push` | Creates or updates the tables to match `src/db/schema.ts` |
 | `npm run db:seed` | **Deletes all data**, then adds the sample users and auction |
 
-The load test has optional settings: `BIDS` (default `5000`), `AT_ONCE`, how many bids wait for an answer at any moment (default `200`), and `SERVER` (default `http://127.0.0.1:8080`). For example:
+The load test has optional settings: `BIDS` (default `5000`), `AT_ONCE`, how many bids wait for an answer at any moment (default `200`), and `SERVER` (default `https://localhost:8443`). For example:
 
 ```bash
-BIDS=1000 SERVER=http://127.0.0.1:3001 npm run load-test
+BIDS=1000 npm run load-test
 ```
 
 Run these from `frontend`:
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Starts the page at http://localhost:5173 |
-| `npm run build` | Checks the types and builds the page for production |
+| `npm run dev` | Starts the page at http://localhost:5173, showing changes at once |
+| `npm run build` | Checks the types and builds the page that Nginx serves at https://localhost |
 | `npm run lint` | Checks the code for common mistakes |
+
+From the project folder:
+
+| Command | What it does |
+| --- | --- |
+| `./certs/make-certs.sh` | Creates the CAs and certificates that are missing. Add names, such as `backend3`, for more backends |
+| `./test-gateway.sh` | Proves the gateway's scenarios. Stop the backends first |

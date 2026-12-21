@@ -1,6 +1,10 @@
 # API
 
-Send requests to Nginx at `http://localhost:8080`, which passes each one to one of the three backends. Requests and answers are JSON. Every answer has an `X-Backend` header that shows which backend handled it.
+Send requests to the Nginx gateway at `https://localhost`, which passes each one to one of the two backends. Requests and answers are JSON.
+
+**Postman** must trust BidHub's Public Root CA: in Settings, then Certificates, turn on "CA certificates" and choose `certs/public/ca.crt`. Plain `http://localhost` only redirects to HTTPS. [The secure gateway](GATEWAY.md) explains the certificates.
+
+**Rate limits,** per client IP: signing in 10 a minute (5 at once), bids 10 a second (20 at once), everything else 50 a second (100 at once). Beyond that, the answer is `429`. Every answer has an `X-Backend` header that shows which backend handled it.
 
 Nginx also adds an `X-Received-At` header to each request on its way to the backend: the time it arrived, in seconds. Bids are judged by that time, so a bid resent after a backend hung is not treated as late. Nginx replaces any value you send, so you cannot choose it from Postman.
 
@@ -14,7 +18,7 @@ Nginx also adds an `X-Received-At` header to each request on its way to the back
 | `GET /api/auctions/:id` | Returns an auction and its latest bids | No |
 | `GET /api/auctions/:id/me` | Returns who is signed in | Yes |
 | `POST /api/auctions/:id/bids` | Places a bid | Yes |
-| `GET /health` | Shows that the server is running | No |
+| `GET /health` | Shows that a backend is running: which one answered (`backend`), the client address it trusts (`clientIp`), and every forwarded address (`forwardedFor`) | No |
 
 ## Sign in
 
@@ -114,11 +118,11 @@ Every bid that was judged returns `200`, whether it was accepted or not:
 | Code | Why the bid was rejected |
 | --- | --- |
 | `BID_TOO_LOW` | It is below the minimum, which the message gives |
-
-A bid is accepted if it is at least the minimum. There is one exception: a bid of exactly the current amount is accepted, and takes the lead, if it reached Nginx before the leading bid did (`leaderReceivedAt`). This happens when a failing backend delayed it. A higher bid that was already accepted is never undone.
 | `ALREADY_LEADING` | This bidder is already the highest |
 | `AUCTION_NOT_STARTED` | It arrived before the start time |
 | `AUCTION_ENDED` | It arrived at or after the end time |
+
+A bid is accepted if it is at least the minimum. There is one exception: a bid of exactly the current amount is accepted, and takes the lead, if it reached Nginx before the leading bid did (`leaderReceivedAt`). This happens when a failing backend delayed it. A higher bid that was already accepted is never undone.
 
 ## Errors
 
@@ -130,7 +134,8 @@ Errors contain a `message`, and some also have a `code`.
 | `401` | Nobody is signed in (`UNAUTHENTICATED`), or the sign-in details are wrong |
 | `404` | The auction does not exist |
 | `500` | Something went wrong on the server, for example the database is down. Sending the bid again is safe |
-| `502` | Nginx could not reach any backend |
+| `429` | Too many requests from your IP (`RATE_LIMITED`). Wait a moment |
+| `502` | Nginx could not reach any backend, or none passed its certificate check |
 
 ```json
 { "message": "Check these fields: amountPaise." }
@@ -138,7 +143,7 @@ Errors contain a `message`, and some also have a `code`.
 
 ## Live updates
 
-Connect with a Socket.IO client to `http://localhost:8080`, using WebSocket only. The default first sends several separate requests, which Nginx could spread over different backends. This connection only delivers news. Bids are always placed with the request above.
+Connect with a Socket.IO client to `https://localhost`, using WebSocket only. The default first sends several separate requests, which Nginx could spread over different backends. This connection only delivers news. Bids are always placed with the request above.
 
 | Event | Direction | Content |
 | --- | --- | --- |
@@ -155,7 +160,7 @@ Both events from the server contain the same fields as `GET /api/auctions/:id`.
 ```js
 import { io } from 'socket.io-client'
 
-const socket = io('http://localhost:8080', { transports: ['websocket'] })
+const socket = io('https://localhost', { transports: ['websocket'] })
 socket.on('connect', () => socket.emit('auction:join', 1))
 socket.on('auction:snapshot', (auction) => console.log(auction))
 socket.on('auction:update', (auction) => console.log(auction))

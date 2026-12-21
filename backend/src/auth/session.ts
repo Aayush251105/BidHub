@@ -16,6 +16,7 @@ export function startSession(reply: FastifyReply, userId: number) {
     signed: true, // changing the cookie breaks its signature
     httpOnly: true, // scripts on the page cannot read it
     sameSite: 'strict', // other websites cannot use it
+    secure: true, // only sent over HTTPS (browsers also allow it on http://localhost)
     maxAge: ONE_DAY_IN_SECONDS,
   })
 }
