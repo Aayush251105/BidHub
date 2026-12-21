@@ -38,7 +38,12 @@ live.on('connection', (socket) => {
 
 // Another server saved a bid. Its message came as JSON, so the times arrive as text.
 live.on('auction:saved', (auction: Auction) => {
-  rememberAuction({ ...auction, startsAt: new Date(auction.startsAt), endsAt: new Date(auction.endsAt) })
+  rememberAuction({
+    ...auction,
+    startsAt: new Date(auction.startsAt),
+    endsAt: new Date(auction.endsAt),
+    leaderReceivedAt: auction.leaderReceivedAt && new Date(auction.leaderReceivedAt),
+  })
 })
 
 /**

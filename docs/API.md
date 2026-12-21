@@ -49,6 +49,7 @@ A wrong username and a wrong password both give `401` with the code `INVALID_CRE
   "version": 1,
   "currentBidPaise": 100000,
   "leaderId": 1,
+  "leaderReceivedAt": "2026-12-16T04:51:09.790Z",
   "status": "OPEN",
   "leaderName": "Asha",
   "nextMinimumPaise": 110000,
@@ -113,6 +114,8 @@ Every bid that was judged returns `200`, whether it was accepted or not:
 | Code | Why the bid was rejected |
 | --- | --- |
 | `BID_TOO_LOW` | It is below the minimum, which the message gives |
+
+A bid is accepted if it is at least the minimum. There is one exception: a bid of exactly the current amount is accepted, and takes the lead, if it reached Nginx before the leading bid did (`leaderReceivedAt`). This happens when a failing backend delayed it. A higher bid that was already accepted is never undone.
 | `ALREADY_LEADING` | This bidder is already the highest |
 | `AUCTION_NOT_STARTED` | It arrived before the start time |
 | `AUCTION_ENDED` | It arrived at or after the end time |

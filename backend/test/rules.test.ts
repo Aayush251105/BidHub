@@ -8,6 +8,12 @@
  * - A bid arrives one millisecond before the start, or exactly at the start.
  * - A bid arrives one millisecond before the end, or exactly at the end.
  * - The status one millisecond either side of the start, the end, and the result two seconds later.
+ * - A tie with the leading bid: it takes the lead if it reached Nginx earlier, even by one
+ *   millisecond. Arriving later or at the same millisecond is too low, and so is a tie when
+ *   the leader's arrival time is unknown.
+ * - The leader ties their own bid: still "already leading".
+ * - A bid between the current bid and the minimum that arrived earlier: still too low,
+ *   because only exact ties go by arrival time.
  */
 import { expect, test } from 'vitest'
 import { auctionStatus, judgeBid } from '../src/bidding/rules.ts'
@@ -29,8 +35,11 @@ const newAuction = {
   version: 0,
   currentBidPaise: null,
   leaderId: null,
+  leaderReceivedAt: null,
 }
-const ledByAsha = { ...newAuction, currentBidPaise: 150_000, leaderId: ASHA }
+const ledByAsha = { ...newAuction, currentBidPaise: 150_000, leaderId: ASHA, leaderReceivedAt: during }
+const justBeforeAsha = new Date(during.getTime() - 1)
+const afterAsha = new Date(during.getTime() + 1000)
 
 test('the first bid can equal the starting price', () => {
   const result = judgeBid(newAuction, { bidderId: ASHA, amountPaise: 100_000 }, during)
@@ -59,6 +68,31 @@ test('a bid that is too low is told the minimum', () => {
 test('the leader cannot outbid themselves', () => {
   const result = judgeBid(ledByAsha, { bidderId: ASHA, amountPaise: 200_000 }, during)
   expect(result).toMatchObject({ code: 'ALREADY_LEADING' })
+})
+
+test('a tie that reached Nginx earlier takes the lead', () => {
+  const tie = { bidderId: RAVI, amountPaise: 150_000 }
+
+  expect(judgeBid(ledByAsha, tie, justBeforeAsha)).toEqual({ status: 'ACCEPTED' })
+  expect(judgeBid(ledByAsha, tie, during)).toMatchObject({ code: 'BID_TOO_LOW' })
+  expect(judgeBid(ledByAsha, tie, afterAsha)).toMatchObject({ code: 'BID_TOO_LOW' })
+})
+
+test('a tie is too low when the leader\'s arrival time is unknown', () => {
+  const unknown = { ...ledByAsha, leaderReceivedAt: null }
+  const tie = { bidderId: RAVI, amountPaise: 150_000 }
+
+  expect(judgeBid(unknown, tie, justBeforeAsha)).toMatchObject({ code: 'BID_TOO_LOW' })
+})
+
+test('the leader tying their own bid is still already leading', () => {
+  const tie = { bidderId: ASHA, amountPaise: 150_000 }
+  expect(judgeBid(ledByAsha, tie, justBeforeAsha)).toMatchObject({ code: 'ALREADY_LEADING' })
+})
+
+test('an earlier bid above the leader but below the minimum is too low', () => {
+  const between = { bidderId: RAVI, amountPaise: 155_000 }
+  expect(judgeBid(ledByAsha, between, justBeforeAsha)).toMatchObject({ code: 'BID_TOO_LOW' })
 })
 
 test('bidding opens exactly at the start time', () => {

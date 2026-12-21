@@ -82,6 +82,7 @@ async function judgeAndSave(connection: NodePgDatabase, auctionId: number, bid: 
       .set({
         currentBidPaise: bid.amountPaise,
         leaderId: bid.bidderId,
+        leaderReceivedAt: receivedAt,
         version: auction.version + 1,
       })
       .where(eq(auctions.id, auctionId))

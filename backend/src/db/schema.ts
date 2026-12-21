@@ -35,6 +35,8 @@ export const auctions = pgTable(
     currentBidPaise: bigint('current_bid_paise', { mode: 'number' }),
     // Whoever leads when time runs out is the winner. Empty until someone bids.
     leaderId: integer('leader_id').references(() => users.id),
+    // When the leading bid reached Nginx. On a tie, the bid that arrived first leads.
+    leaderReceivedAt: timestamp('leader_received_at', { withTimezone: true }),
   },
   (table) => [
     check(

@@ -43,12 +43,25 @@ export function judgeBid(auction: Auction, bid: Bid, now: Date): BidResult {
   if (auction.leaderId === bid.bidderId) {
     return reject('ALREADY_LEADING', 'You are already the highest bidder.')
   }
+  if (isEarlierTie(auction, bid, now)) return { status: 'ACCEPTED' }
 
   const minimum = minimumNextBid(auction)
   if (bid.amountPaise < minimum) {
     return reject('BID_TOO_LOW', `The minimum next bid is ${formatRupees(minimum)}.`)
   }
   return { status: 'ACCEPTED' }
+}
+
+/**
+ * The same amount as the leading bid, but it reached Nginx first: a failing server delayed
+ * it. The earlier bid takes the lead. Higher bids are never undone, whatever their order.
+ */
+function isEarlierTie(auction: Auction, bid: Bid, now: Date) {
+  return (
+    bid.amountPaise === auction.currentBidPaise &&
+    auction.leaderReceivedAt !== null &&
+    now < auction.leaderReceivedAt
+  )
 }
 
 /**
@@ -65,6 +78,8 @@ export function rejectEarly(oldCopy: Auction, bid: Bid, now: Date): BidResult | 
     return reject('AUCTION_ENDED', 'This auction has ended.')
   }
   const minimum = minimumNextBid(oldCopy)
+  // Not sure: it may take the lead from a later bid of the same amount. The database decides.
+  if (isEarlierTie(oldCopy, bid, now)) return null
   if (bid.amountPaise < minimum) {
     // Refused either way. Give the reason judgeBid would most likely give: a resent copy
     // of a bid that is leading should hear "already leading", not "too low".

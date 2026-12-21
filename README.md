@@ -87,7 +87,7 @@ The tests create their own `bidhub_test` database, so they never touch your data
 2. The backend reads the bidder from the signed session cookie. It takes the arrival time from the `X-Received-At` header that Nginx adds, so a copy resent after a backend hung keeps its original time.
 3. Each backend remembers the newest price it has seen for each auction, including prices other backends share after each accepted bid. A bid that is clearly too low or too late is refused from that memory, once on arrival and again after waiting for a database connection, so it never takes the lock. The memory can only refuse, never accept.
 4. In one transaction, it locks the auction's row, so bids on the same auction take turns, even across backends.
-5. It judges the bid. If accepted, it saves the bid and the new price.
+5. It judges the bid. If accepted, it saves the bid, the new price, and when the bid reached Nginx. On an exact tie, the bid that reached Nginx first leads, even if a failing backend delayed it. A higher bid already accepted is never undone.
 6. After saving, the bidder gets the answer, and everyone watching gets the new price.
 
 **The same bid sent twice never counts twice.** If the first copy was saved, the second finds its bidder already leading, or below the new minimum if someone has outbid them since. The second copy is refused, with that reason.
@@ -110,7 +110,7 @@ The tests create their own `bidhub_test` database, so they never touch your data
 ## Known limitations
 
 - **One very busy auction is slow.** 5,000 bids sent at once take about 7 seconds, over the 2 second target in the tech spec. Every bid waits its turn for the same row, so more backends do not help one auction. See the [test results](docs/RESULTS.md).
-- **Arrival order is used for the deadline, but not between bids.** Each bid is judged by when it reached Nginx, so a bid delayed by a hung backend still counts if it arrived before the end. But bids take the lock in whatever order they reach it. A bid that arrived earlier can still be judged after a higher one and be told it is too low, and with a minimum increment that can change who wins.
+- **Arrival order is used for the deadline, but not between bids.** Each bid is judged by when it reached Nginx, so a bid delayed by a hung backend still counts if it arrived before the end. Exact ties also go by arrival at Nginx. But for different amounts, bids take the lock in whatever order they reach it, and accepted bids stand. A ₹1,200 bid that arrived earlier but is judged after an accepted ₹1,201 is too low, so ₹1,201 wins; in the other order, ₹1,201 would be below the minimum and ₹1,200 would win.
 - **A live update is not sent again if sending it fails.** Viewers then see the old price until the next update or until they reconnect.
 - **Nginx's clock and the backends' clocks must agree.** Nginx stamps arrival times, and a backend ignores a time that is in its future or more than 30 seconds old, and uses its own clock instead. Locally they run on one computer.
 - **PostgreSQL is a single point of failure.** If it stops, bidding stops.
