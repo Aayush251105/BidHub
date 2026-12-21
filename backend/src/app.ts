@@ -6,6 +6,7 @@ import { closeLive, live } from './auctions/live.ts'
 import { getAuctionView } from './auctions/view.ts'
 import { addAuthRoutes } from './auth/routes.ts'
 import { getSignedInUserId, NotSignedInError } from './auth/session.ts'
+import { arrivalTime } from './bidding/arrival-time.ts'
 import { placeBid } from './bidding/place-bid.ts'
 
 const paramsSchema = z.object({
@@ -65,7 +66,8 @@ app.post('/api/auctions/:id/bids', async (request, reply) => {
   const { id } = paramsSchema.parse(request.params)
   const bidderId = getSignedInUserId(request)
   const bid = bidSchema.parse(request.body)
-  const result = await placeBid(id, { bidderId, ...bid })
+  const receivedAt = arrivalTime(request.headers['x-received-at'])
+  const result = await placeBid(id, { bidderId, ...bid }, receivedAt)
 
   if (!result) {
     return reply.code(404).send({ message: 'This auction does not exist.' })

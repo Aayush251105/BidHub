@@ -2,6 +2,8 @@
 
 Send requests to Nginx at `http://localhost:8080`, which passes each one to one of the three backends. Requests and answers are JSON. Every answer has an `X-Backend` header that shows which backend handled it.
 
+Nginx also adds an `X-Received-At` header to each request on its way to the backend: the time it arrived, in seconds. Bids are judged by that time, so a bid resent after a backend hung is not treated as late. Nginx replaces any value you send, so you cannot choose it from Postman.
+
 - **Amounts are in paise.** ₹1,000 is `100000`.
 - **Times are in UTC,** such as `2026-12-16T18:00:00.000Z`.
 

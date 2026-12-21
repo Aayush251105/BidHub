@@ -1,4 +1,5 @@
 import { desc, eq } from 'drizzle-orm'
+import { rememberAuction } from '../bidding/last-seen.ts'
 import { auctionStatus, minimumNextBid } from '../bidding/rules.ts'
 import { db } from '../db/client.ts'
 import { auctions, bids, users } from '../db/schema.ts'
@@ -15,6 +16,8 @@ export async function getAuctionView(auctionId: number) {
         .leftJoin(users, eq(users.id, auctions.leaderId))
         .where(eq(auctions.id, auctionId))
       if (!row) return null
+      // This read follows every accepted bid, so it keeps the early check up to date.
+      rememberAuction(row.auction)
 
       const recentBids = await tx
         .select({

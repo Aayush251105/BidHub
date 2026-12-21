@@ -4,6 +4,9 @@
  * Edge cases:
  * - A viewer is connected to server B, and the bid is placed through server A: they see it.
  * - The update is over the 8 KB that Postgres can pass on directly: it still arrives.
+ *
+ * The servers stay up between tests and remember the auctions they have read, so each
+ * test uses its own auction id.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -49,19 +52,19 @@ afterAll(async () => {
 })
 
 /** Connects a viewer to server B and collects the updates it receives. */
-async function watchOnServerB() {
+async function watchOnServerB(auctionId: number) {
   viewer = io(SERVER_B)
   const updates: { currentBidPaise: number | null; itemName: string }[] = []
   viewer.on('auction:update', (update) => updates.push(update))
   await new Promise((resolve) => {
     viewer.on('auction:snapshot', resolve)
-    viewer.emit('auction:join', 1)
+    viewer.emit('auction:join', auctionId)
   })
   return updates
 }
 
-async function bidOnServerA() {
-  const response = await fetch(`${SERVER_A}/api/auctions/1/bids`, {
+async function bidOnServerA(auctionId: number) {
+  const response = await fetch(`${SERVER_A}/api/auctions/${auctionId}/bids`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -74,19 +77,20 @@ async function bidOnServerA() {
 
 test('a viewer on server B sees a bid placed through server A', async () => {
   await addAuction()
-  const updates = await watchOnServerB()
+  const updates = await watchOnServerB(1)
 
-  expect(await bidOnServerA()).toEqual({ status: 'ACCEPTED' })
+  expect(await bidOnServerA(1)).toEqual({ status: 'ACCEPTED' })
   await expect.poll(() => updates.at(-1)?.currentBidPaise).toBe(100_000)
   viewer.disconnect()
 })
 
 test('an update over 8 KB still reaches the other server', async () => {
   // A very long item name makes the update too big for Postgres to pass on directly.
+  await addAuction() // takes id 1, which the servers remember from the test above
   await addAuction({ itemName: 'Camera '.repeat(2000) })
-  const updates = await watchOnServerB()
+  const updates = await watchOnServerB(2)
 
-  await bidOnServerA()
+  await bidOnServerA(2)
   await expect.poll(() => updates.at(-1)?.currentBidPaise).toBe(100_000)
   expect(updates.at(-1)!.itemName.length).toBeGreaterThan(8000)
   viewer.disconnect()

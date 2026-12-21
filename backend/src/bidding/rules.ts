@@ -51,6 +51,25 @@ export function judgeBid(auction: Auction, bid: Bid, now: Date): BidResult {
   return { status: 'ACCEPTED' }
 }
 
+/**
+ * Rejects a bid using an older copy of the auction, or returns null if it can't be sure.
+ * The times never change and the minimum only goes up, so a bid refused on an old copy
+ * would be refused on the latest one too. The leader can change, so it is not checked here.
+ */
+export function rejectEarly(oldCopy: Auction, bid: Bid, now: Date): BidResult | null {
+  if (now < oldCopy.startsAt) {
+    return reject('AUCTION_NOT_STARTED', 'This auction has not started yet.')
+  }
+  if (now >= oldCopy.endsAt) {
+    return reject('AUCTION_ENDED', 'This auction has ended.')
+  }
+  const minimum = minimumNextBid(oldCopy)
+  if (bid.amountPaise < minimum) {
+    return reject('BID_TOO_LOW', `The minimum next bid is ${formatRupees(minimum)}.`)
+  }
+  return null
+}
+
 function reject(code: string, message: string): BidResult {
   return { status: 'REJECTED', code, message }
 }

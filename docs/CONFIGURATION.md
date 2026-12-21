@@ -48,6 +48,9 @@ These are set in the code or config files, not in `.env`.
 | The frontend sends requests to Nginx at `127.0.0.1:8080` | `frontend/vite.config.ts` |
 | The page gives up on a request after 10 seconds | `frontend/src/api.ts` |
 | Nginx skips a backend for 5 seconds after 3 failed attempts, and sends a failed request to the next one | `nginx.conf` |
+| Nginx gives up on a backend that has not answered an `/api/` request in 6 seconds, and sends it to the next one. Live connections keep the 60 second default, because they are quiet for 25 seconds between pings | `nginx.conf` |
+| Nginx adds `X-Received-At`, the time a request reached it, replacing any value the browser sent | `nginx.conf` |
+| A backend uses `X-Received-At` only if it is between 0 and 30 seconds old, and otherwise its own clock | `backend/src/bidding/arrival-time.ts` |
 | PostgreSQL ends a transaction whose connection has been silent for 5 seconds, so a vanished backend cannot hold a lock | `compose.yaml` |
 | The result is announced 2 seconds after the end time | `backend/src/bidding/rules.ts` and `frontend/src/AuctionPage.tsx`, which must match |
 | A session lasts one day | `backend/src/auth/session.ts` |

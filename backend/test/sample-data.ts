@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm'
+import { forgetAuctions } from '../src/bidding/last-seen.ts'
 import { db } from '../src/db/client.ts'
 import { auctions, bids, users } from '../src/db/schema.ts'
 
@@ -6,6 +7,8 @@ const MINUTE = 60_000
 
 export async function emptyTables() {
   await db.execute(sql`truncate ${users}, ${auctions}, ${bids} restart identity`)
+  // Auction ids start again at 1, so what this process remembers about them is wrong now.
+  forgetAuctions()
 }
 
 /** Adds bidders with the ids 1, 2, 3 and so on. They cannot sign in. */
