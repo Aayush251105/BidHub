@@ -107,8 +107,13 @@ direct=$(curl -sk https://127.0.0.1:3001/health)
 echo "  Asked directly, ignoring certificates: $direct"
 result=$(spread 10); echo "  10 requests through Nginx: $result"
 [[ $result == "backend2=10 " ]] && pass "Nginx refused backend1 and used backend2" || fail "Expected backend2=10"
-sleep 2 # Docker collects the log a moment after Nginx writes it
-if docker compose logs nginx --since "$since" 2>&1 | grep -q "upstream SSL certificate verify error"; then
+# Docker can take a few seconds to collect what Nginx writes, so look again for up to 10.
+found=no
+for attempt in 1 2 3 4 5; do
+  sleep 2
+  docker compose logs nginx --since "$since" 2>&1 | grep -q "upstream SSL certificate verify error" && found=yes && break
+done
+if [[ $found == yes ]]; then
   pass "Nginx's log says why: upstream SSL certificate verify error"
 else
   fail "Expected 'upstream SSL certificate verify error' in Nginx's log"
