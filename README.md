@@ -85,9 +85,10 @@ The tests create their own `bidhub_test` database, so they never touch your data
 
 1. Nginx sends the request to any backend.
 2. The backend reads the bidder from the signed session cookie. It takes the arrival time from the `X-Received-At` header that Nginx adds, so a copy resent after a backend hung keeps its original time.
-3. In one transaction, it locks the auction's row, so bids on the same auction take turns, even across backends.
-4. It judges the bid. If accepted, it saves the bid and the new price.
-5. After saving, the bidder gets the answer, and everyone watching gets the new price.
+3. Each backend remembers the newest price it has seen for each auction, including prices other backends share after each accepted bid. A bid that is clearly too low or too late is refused from that memory, once on arrival and again after waiting for a database connection, so it never takes the lock. The memory can only refuse, never accept.
+4. In one transaction, it locks the auction's row, so bids on the same auction take turns, even across backends.
+5. It judges the bid. If accepted, it saves the bid and the new price.
+6. After saving, the bidder gets the answer, and everyone watching gets the new price.
 
 **The same bid sent twice never counts twice.** If the first copy was saved, the second finds its bidder already leading, or below the new minimum if someone has outbid them since. The second copy is refused, with that reason.
 
@@ -115,6 +116,7 @@ The tests create their own `bidhub_test` database, so they never touch your data
 - **PostgreSQL is a single point of failure.** If it stops, bidding stops.
 - **No "still pending" reply.** The page gives up after 10 seconds, and the bidder has to check the latest bids to see whether theirs counted.
 - **A bid sent again gets a confusing answer.** If the first copy was saved, the second is refused as "already leading" or "too low", although the bid did count.
+- **Restart the backends after reseeding or editing an auction.** Each backend remembers auctions' prices and times, and assumes times never change and prices only rise.
 - **No limit on how often one person can bid.**
 - **The page shows the latest 20 bids,** with no way to load older ones.
 - **No page that lists auctions, and no way to create one from the app.** Auctions are added by the seed, the simulation or SQL.

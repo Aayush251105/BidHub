@@ -59,7 +59,9 @@ sequenceDiagram
     Note over N: keeps a copy, in case it must resend, and stamps X-Received-At
     N->>A: round robin picks a backend
     Note over A: checks the cookie and the body, takes receivedAt from X-Received-At
+    Note over A: early check against the remembered price: refuse if clearly too low or too late
     Note over A: waits in the pool's line if all 10 connections are busy
+    Note over A: got a connection: early check again, before BEGIN
 
     A->>DB: BEGIN
     A->>DB: select the auction ... for update (the lock)
@@ -78,6 +80,7 @@ sequenceDiagram
         DB-->>A: the view
         A-->>B: auction:update to A's viewers in the room
         A->>DB: NOTIFY with the same view (via the adapter)
+        A->>DB: NOTIFY with the new price, for the other servers' early check
         DB-->>C: delivers it to every server that LISTENs
         C-->>V: auction:update to C's viewers (no database read)
         Note over B,V: each page keeps it only if the version is newer

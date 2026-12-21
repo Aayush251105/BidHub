@@ -50,7 +50,9 @@ test('a bid sent again after being outbid is refused, not placed again', async (
 
 test('a failed save keeps nothing, and the bid can be sent again', async () => {
   const bid = newBid(ASHA, 100_000)
-  vi.spyOn(db, 'transaction').mockRejectedValueOnce(new Error('Database is down'))
+  vi.spyOn(db.$client, 'connect').mockImplementationOnce(async () => {
+    throw new Error('Database is down')
+  })
 
   await expect(placeBid(AUCTION_ID, bid)).rejects.toThrow('Database is down')
   expect(await db.$count(bids)).toBe(0)
@@ -59,13 +61,23 @@ test('a failed save keeps nothing, and the bid can be sent again', async () => {
 
 test('a saved bid whose reply was lost is not placed again when sent again', async () => {
   const bid = newBid(ASHA, 100_000)
-  const originalTransaction = db.transaction.bind(db)
-  vi.spyOn(db, 'transaction').mockImplementationOnce(async (work) => {
-    await originalTransaction(work)
-    throw new Error('Connection lost after saving')
+  // The COMMIT reaches the database, but its reply is lost on the way back.
+  const originalConnect = db.$client.connect.bind(db.$client)
+  vi.spyOn(db.$client, 'connect').mockImplementationOnce(async () => {
+    const client = await originalConnect()
+    const originalQuery = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>
+    client.query = (async (...args: unknown[]) => {
+      const answer = await originalQuery(...args)
+      if ((args[0] as { text?: string }).text === 'commit') {
+        throw new Error('Connection lost after saving')
+      }
+      return answer
+    }) as typeof client.query
+    return client
   })
 
-  await expect(placeBid(AUCTION_ID, bid)).rejects.toThrow('Connection lost after saving')
+  // Drizzle reports it as a failed COMMIT.
+  await expect(placeBid(AUCTION_ID, bid)).rejects.toThrow('Failed query: commit')
   expect(await placeBid(AUCTION_ID, bid)).toMatchObject({ code: 'ALREADY_LEADING' })
   expect(await db.$count(bids)).toBe(1)
 })

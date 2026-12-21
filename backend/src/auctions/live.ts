@@ -2,7 +2,11 @@ import { createAdapter } from '@socket.io/postgres-adapter'
 import { Pool } from 'pg'
 import { Server } from 'socket.io'
 import { z } from 'zod'
+import { rememberAuction } from '../bidding/last-seen.ts'
+import type { auctions } from '../db/schema.ts'
 import { getAuctionView } from './view.ts'
+
+type Auction = typeof auctions.$inferSelect
 
 const auctionIdSchema = z.coerce.number().int().positive()
 const roomFor = (auctionId: number) => `auction:${auctionId}`
@@ -31,6 +35,19 @@ live.on('connection', (socket) => {
     }
   })
 })
+
+// Another server saved a bid. Its message came as JSON, so the times arrive as text.
+live.on('auction:saved', (auction: Auction) => {
+  rememberAuction({ ...auction, startsAt: new Date(auction.startsAt), endsAt: new Date(auction.endsAt) })
+})
+
+/**
+ * Tells the other servers an auction's new price, so their early check knows it too.
+ * Viewers' updates cannot be used for this: a server passes those on without reading them.
+ */
+export function shareAuction(auction: Auction) {
+  live.serverSideEmit('auction:saved', auction)
+}
 
 /**
  * Sends the latest saved state to everyone watching. Two updates can arrive in the

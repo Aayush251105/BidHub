@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
-import { sendAuctionUpdate } from '../auctions/live.ts'
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { sendAuctionUpdate, shareAuction } from '../auctions/live.ts'
 import { db } from '../db/client.ts'
 import { auctions, bids } from '../db/schema.ts'
 import { lastSeenAuction, rememberAuction } from './last-seen.ts'
@@ -16,8 +17,7 @@ import { judgeBid, rejectEarly, type Bid, type BidResult } from './rules.ts'
 export async function placeBid(auctionId: number, bid: Bid, receivedAt = new Date()) {
   // receivedAt is when the bid arrived, noted before any waiting, so waiting never makes it late.
   // Most bids in a rush are too low. Refusing them here spares the lock for bids that can win.
-  const oldCopy = lastSeenAuction(auctionId)
-  const early = oldCopy && rejectEarly(oldCopy, bid, receivedAt)
+  const early = rejectFromLastSeen(auctionId, bid, receivedAt)
   if (early) return early
 
   const result = await saveBid(auctionId, bid, receivedAt)
@@ -26,11 +26,37 @@ export async function placeBid(auctionId: number, bid: Bid, receivedAt = new Dat
   return result
 }
 
-/** Everything in here is saved together, or not at all. */
+/** Refuses a bid that the newest copy of the auction this server has seen already rules out. */
+function rejectFromLastSeen(auctionId: number, bid: Bid, receivedAt: Date) {
+  const oldCopy = lastSeenAuction(auctionId)
+  return oldCopy ? rejectEarly(oldCopy, bid, receivedAt) : null
+}
+
 async function saveBid(auctionId: number, bid: Bid, receivedAt: Date) {
+  // Taken by hand rather than by db.transaction, so we can look again before starting.
+  const client = await db.$client.connect()
+  let failure: Error | undefined
+  try {
+    // Most bids that lose became too low while waiting for a connection. Refusing them
+    // here, before BEGIN, spares the database the transaction and the lock.
+    const early = rejectFromLastSeen(auctionId, bid, receivedAt)
+    if (early) return early
+
+    return await judgeAndSave(drizzle({ client }), auctionId, bid, receivedAt)
+  } catch (error) {
+    failure = error as Error
+    throw error
+  } finally {
+    // A connection that failed is thrown away rather than handed to the next bid.
+    client.release(failure)
+  }
+}
+
+/** Everything in here is saved together, or not at all. */
+async function judgeAndSave(connection: NodePgDatabase, auctionId: number, bid: Bid, receivedAt: Date) {
   let savedAuction: typeof auctions.$inferSelect | undefined
 
-  const result = await db.transaction(async (tx): Promise<BidResult | null> => {
+  const result = await connection.transaction(async (tx): Promise<BidResult | null> => {
     // "for update" locks the auction. Other bids on it wait here until we finish.
     const [auction] = await tx
       .select()
@@ -64,7 +90,10 @@ async function saveBid(auctionId: number, bid: Bid, receivedAt: Date) {
     return result
   })
 
-  // Only now is the new price committed, so only now is it safe to remember.
-  if (savedAuction) rememberAuction(savedAuction)
+  // Only now is the new price committed, so only now is it safe to remember and share.
+  if (savedAuction) {
+    rememberAuction(savedAuction)
+    shareAuction(savedAuction)
+  }
   return result
 }

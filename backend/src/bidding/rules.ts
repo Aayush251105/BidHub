@@ -54,7 +54,8 @@ export function judgeBid(auction: Auction, bid: Bid, now: Date): BidResult {
 /**
  * Rejects a bid using an older copy of the auction, or returns null if it can't be sure.
  * The times never change and the minimum only goes up, so a bid refused on an old copy
- * would be refused on the latest one too. The leader can change, so it is not checked here.
+ * would be refused on the latest one too. The leader can change, so being the leader is
+ * never a reason to refuse here on its own.
  */
 export function rejectEarly(oldCopy: Auction, bid: Bid, now: Date): BidResult | null {
   if (now < oldCopy.startsAt) {
@@ -65,6 +66,11 @@ export function rejectEarly(oldCopy: Auction, bid: Bid, now: Date): BidResult | 
   }
   const minimum = minimumNextBid(oldCopy)
   if (bid.amountPaise < minimum) {
+    // Refused either way. Give the reason judgeBid would most likely give: a resent copy
+    // of a bid that is leading should hear "already leading", not "too low".
+    if (oldCopy.leaderId === bid.bidderId) {
+      return reject('ALREADY_LEADING', 'You are already the highest bidder.')
+    }
     return reject('BID_TOO_LOW', `The minimum next bid is ${formatRupees(minimum)}.`)
   }
   return null
