@@ -9,6 +9,10 @@ import { addAuthRoutes } from './auth/routes.ts'
 import { getSignedInUserId, NotSignedInError } from './auth/session.ts'
 import { arrivalTime } from './bidding/arrival-time.ts'
 import { placeBid } from './bidding/place-bid.ts'
+import { bidLimitFromEnv } from './rate-limit/config.ts'
+import { createFixedWindow } from './rate-limit/fixed-window.ts'
+import { bySignedInUser } from './rate-limit/keys.ts'
+import { rateLimit } from './rate-limit/middleware.ts'
 
 const BACKEND_NAME = process.env.BACKEND_NAME ?? `port ${process.env.PORT ?? 3000}`
 
@@ -18,6 +22,9 @@ const paramsSchema = z.object({
 const bidSchema = z.object({
   amountPaise: z.number().int().positive(),
 })
+
+// Counted per signed-in user, inside this server, so it works with or without Nginx.
+const bidRateLimit = rateLimit(createFixedWindow(bidLimitFromEnv()), bySignedInUser)
 
 /**
  * HTTPS when given a certificate, so Nginx can check it is talking to a real backend.
@@ -88,7 +95,7 @@ app.get('/api/auctions/:id/me', async (request) => {
   return bidder
 })
 
-app.post('/api/auctions/:id/bids', async (request, reply) => {
+app.post('/api/auctions/:id/bids', { onRequest: bidRateLimit }, async (request, reply) => {
   const { id } = paramsSchema.parse(request.params)
   const bidderId = getSignedInUserId(request)
   const bid = bidSchema.parse(request.body)

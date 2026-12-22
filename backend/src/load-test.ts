@@ -1,5 +1,7 @@
 // Sends thousands of bids at one auction through Nginx, then checks the database.
-// Start Nginx and the backends first, then run `npm run load-test`.
+// Start Nginx and the backends first, then run `npm run load-test`. Each bidder sends about
+// 100 bids in seconds, far over the backends' own bid limit, so start them with a high one:
+// `BID_RATE_LIMIT=1000000 npm run start:2`.
 // It adds 50 bidders (load1 to load50) and a new auction to the database in .env.
 //
 // Settings, all optional:  BIDS=5000  AT_ONCE=200  SERVER=https://localhost:8443
@@ -67,6 +69,11 @@ async function sendBid(index: number) {
     headers: { 'content-type': 'application/json', cookie: cookies[index % BIDDERS]! },
     body: JSON.stringify({ amountPaise: 100_000 + index * INCREMENT_PAISE }),
   }).catch(() => null)
+  // The backends' own bid limit refused it: they were not started with a high BID_RATE_LIMIT.
+  if (response?.status === 429) {
+    answers.set('RATE_LIMITED', (answers.get('RATE_LIMITED') ?? 0) + 1)
+    return
+  }
   if (!response?.ok) {
     failures++
     return
