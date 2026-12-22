@@ -17,7 +17,7 @@ import { auctions } from './db/schema.ts'
 
 // Nginx, which passes each request to one of the two backends.
 const SERVER = 'https://localhost'
-const PAGE = 'http://localhost:5173'
+const PAGE = 'https://localhost'
 const PASSWORD = 'bidhub123'
 
 // Seconds after the script starts.
