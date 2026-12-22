@@ -4,7 +4,7 @@ Send requests to the Nginx gateway at `https://localhost`, which passes each one
 
 **Postman** must trust BidHub's Public Root CA: in Settings, then Certificates, turn on "CA certificates" and choose `certs/public/ca.crt`. Plain `http://localhost` only redirects to HTTPS. [The secure gateway](GATEWAY.md) explains the certificates.
 
-**Rate limits,** per client IP: signing in 10 a minute (5 at once), bids 10 a second (20 at once), everything else 50 a second (100 at once). Beyond that, the answer is `429`. Every answer has an `X-Backend` header that shows which backend handled it.
+**Rate limits,** per client IP: signing in 10 a minute (5 at once), bids 10 a second (20 at once), everything else 50 a second (100 at once). Beyond that, the answer is `429`. The backends also limit each signed-in user to 10 bids every 10 seconds, whether or not the request came through Nginx ([in-app rate limiting](RATE-LIMIT.md)). Every answer has an `X-Backend` header that shows which backend handled it.
 
 Nginx also adds an `X-Received-At` header to each request on its way to the backend: the time it arrived, in seconds. Bids are judged by that time, so a bid resent after a backend hung is not treated as late. Nginx replaces any value you send, so you cannot choose it from Postman.
 
@@ -101,6 +101,8 @@ For the same reason, Nginx may send a bid to a second backend by itself, if the 
 
 The bidder always comes from the session cookie. A bidder id in the request is ignored.
 
+**Each bidder may send 10 bids every 10 seconds**, counted by each backend, whatever their answers. The 11th gets `429` with `Retry-After`, and is not judged. Every counted answer has `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` headers. See [in-app rate limiting](RATE-LIMIT.md).
+
 Every bid that was judged returns `200`, whether it was accepted or not:
 
 ```json
@@ -134,7 +136,7 @@ Errors contain a `message`, and some also have a `code`.
 | `401` | Nobody is signed in (`UNAUTHENTICATED`), or the sign-in details are wrong |
 | `404` | The auction does not exist |
 | `500` | Something went wrong on the server, for example the database is down. Sending the bid again is safe |
-| `429` | Too many requests from your IP (`RATE_LIMITED`). Wait a moment |
+| `429` | Too many requests (`RATE_LIMITED`): from your IP, says Nginx, or bids from your account, says the backend. The backend's answer has `Retry-After`, the seconds to wait |
 | `502` | Nginx could not reach any backend, or none passed its certificate check |
 
 ```json

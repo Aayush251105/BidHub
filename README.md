@@ -79,7 +79,9 @@ Bidding carries on through the other one, and the page reconnects within about a
 
 **Prove the gateway.** With the backends stopped, run `./test-gateway.sh` from the project folder. It checks load balancing, failover, the certificate checks, rate limits and a full restart.
 
-**A load test.** `npm run load-test` sends 5,000 bids at one auction through Nginx's port 8443, which has no rate limits, then checks that every answer matches what was saved. It adds 50 bidders and an auction to your database.
+**A load test.** `npm run load-test` sends 5,000 bids at one auction through Nginx's port 8443, which has no rate limits, then checks that every answer matches what was saved. It adds 50 bidders and an auction to your database. Start the backends with `BID_RATE_LIMIT=1000000 npm run start:2` first, or their own bid limit refuses most bids.
+
+**See the in-app rate limit.** Each signed-in user may place 10 bids every 10 seconds, counted by the backend itself. [In-app rate limiting](docs/RATE-LIMIT.md) has the Postman steps.
 
 ## Run the tests
 
@@ -96,7 +98,7 @@ The tests create their own `bidhub_test` database, so they never touch your data
 **A bid**
 
 1. Nginx decrypts the request, checks the rate limit, and sends it over a new HTTPS connection to the backend with the fewest open connections.
-2. The backend reads the bidder from the signed session cookie. It takes the arrival time from the `X-Received-At` header that Nginx adds, so a copy resent after a backend hung keeps its original time.
+2. The backend reads the bidder from the signed session cookie, and refuses the bid with `429` if that bidder has sent more than 10 in the last 10 seconds. It takes the arrival time from the `X-Received-At` header that Nginx adds, so a copy resent after a backend hung keeps its original time.
 3. Each backend remembers the newest price it has seen for each auction, including prices other backends share after each accepted bid. A bid that is clearly too low or too late is refused from that memory, once on arrival and again after waiting for a database connection, so it never takes the lock. The memory can only refuse, never accept.
 4. In one transaction, it locks the auction's row, so bids on the same auction take turns, even across backends.
 5. It judges the bid. If accepted, it saves the bid, the new price, and when the bid reached Nginx. On an exact tie, the bid that reached Nginx first leads, even if a failing backend delayed it. A higher bid already accepted is never undone.
@@ -115,6 +117,7 @@ The tests create their own `bidhub_test` database, so they never touch your data
 | `backend/src/bidding` | The bid rules, and placing a bid |
 | `backend/src/auctions` | What the page shows, and live updates |
 | `backend/src/auth` | Passwords, sign-in and sessions |
+| `backend/src/rate-limit` | The in-app limit on bids per user |
 | `backend/src/db` | Tables and sample data |
 | `frontend/src` | The sign-in and auction pages |
 | `nginx.conf` | The gateway: HTTPS, load balancing, failover, rate limits |
@@ -130,7 +133,8 @@ The tests create their own `bidhub_test` database, so they never touch your data
 - **No "still pending" reply.** The page gives up after 10 seconds, and the bidder has to check the latest bids to see whether theirs counted.
 - **A bid sent again gets a confusing answer.** If the first copy was saved, the second is refused as "already leading" or "too low", although the bid did count.
 - **Restart the backends after reseeding or editing an auction.** Each backend remembers auctions' prices and times, and assumes times never change and prices only rise.
-- **Rate limits are per IP, not per person.** People behind one network address share a limit. On a Mac, all your own browser tabs count as one IP.
+- **Nginx's rate limits are per IP, not per person.** People behind one network address share a limit. On a Mac, all your own browser tabs count as one IP.
+- **The in-app bid limit is counted by each backend separately,** so with 2 backends a user can place up to twice the limit. Its fixed window also lets up to twice the limit through in a moment, at a window's edge, and a restart forgets the counts. [In-app rate limiting](docs/RATE-LIMIT.md) explains these choices.
 - **Nginx only notices a failed backend when a request fails.** It does not check backends in the background (that needs Nginx Plus or another tool), so the first request to a dead backend is retried on the other one.
 - **The page shows the latest 20 bids,** with no way to load older ones.
 - **No page that lists auctions, and no way to create one from the app.** Auctions are added by the seed, the simulation or SQL.
@@ -152,6 +156,7 @@ The tests create their own `bidhub_test` database, so they never touch your data
 
 - [Running BidHub](docs/RUNNING.md): starting, checking, and adding or removing backends
 - [The secure gateway](docs/GATEWAY.md): HTTPS, certificates, load balancing, failover, rate limits, and how to test them
+- [In-app rate limiting](docs/RATE-LIMIT.md): the approach, trade-offs, settings, and how to test it
 - [API reference](docs/API.md)
 - [Configuration reference](docs/CONFIGURATION.md)
 - [Test results](docs/RESULTS.md): a lock, a queue, and three backends

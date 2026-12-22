@@ -185,7 +185,7 @@ From `backend`, with everything running:
 | Command | What it does |
 | --- | --- |
 | `npm run simulate` | A two-minute auction between Asha and Ravi, through https://localhost. Open the link it prints. Each bid shows which backend handled it. Try stopping a backend halfway |
-| `npm run load-test` | Sends 5,000 bids at one auction through port 8443, which has no rate limits, then checks that every answer matches what was saved. Adds 50 bidders and an auction to your data |
+| `npm run load-test` | Sends 5,000 bids at one auction through port 8443, which has no rate limits, then checks that every answer matches what was saved. Adds 50 bidders and an auction to your data. Start the backends with `BID_RATE_LIMIT=1000000 npm run start:2` first, or their own bid limit refuses most bids |
 | `npm test` | Runs all the tests. Needs only Docker. It uses its own database, `bidhub_test`, and briefly starts backends on ports 3101 and 3102 |
 
 From the project folder, with the backends stopped: `./test-gateway.sh` proves the gateway's scenarios. See [the gateway guide](GATEWAY.md#test-it).
@@ -214,7 +214,7 @@ Your data is kept. Next time, start again from section 3.
 | `502 Bad Gateway`, or the page says "The server is not available" | No backend is running, or none passes Nginx's certificate check. Start them as in section 3, then check `docker compose logs nginx` |
 | https://localhost does not respond | Nginx is not running. Run `docker compose up -d --wait` |
 | A blank page | The page is not built. Run `npm run build` in `frontend` |
-| `429 Too many requests` | The rate limit. Wait a minute |
+| `429 Too many requests` | A rate limit. "Please try again in N seconds" is the backend's bid limit per user: wait that long. "Please wait a moment" is Nginx's limit per IP: wait a minute |
 | `ECONNREFUSED` on port 5432 | PostgreSQL is not running. Start Docker Desktop, then run `docker compose up -d --wait` |
 | A backend exits with `ENOENT` and a `.crt` path | The certificates are missing. Run `./certs/make-certs.sh` |
 | Bids fail with an error after pulling new code | The tables are out of date. Run `npm run db:push` from `backend` |

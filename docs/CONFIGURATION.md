@@ -11,6 +11,8 @@ The backend reads these from `backend/.env`. Copy `.env.example` to create it, a
 | `PORT` | No | `3000` | The port this backend listens on. `npm run start:2` sets 3001 and 3002 |
 | `TLS_CERT`, `TLS_KEY` | No | None | The backend's certificate and private key. With both, it speaks only HTTPS, which Nginx needs. Without them, plain HTTP, as in the tests. The start scripts set them |
 | `BACKEND_NAME` | No | `port` and the port | Shown by `/health`, so you can tell which backend answered. The start scripts set `backend1` and `backend2` |
+| `BID_RATE_LIMIT` | No | `10` | Bids each signed-in user may place per window, counted by each backend separately. Over it, the answer is `429`. A value that is not a whole number above 0 stops the backend from starting. See [in-app rate limiting](RATE-LIMIT.md) |
+| `BID_RATE_WINDOW_SECONDS` | No | `10` | The length of that window, in seconds |
 
 A setting given on the command line wins over `.env`, as in `PORT=3005 npm run dev`.
 
@@ -81,7 +83,7 @@ Run these from `backend`:
 | `npm run start:rogue` | Starts backend1 with a certificate Nginx does not trust, to test that Nginx refuses it |
 | `npm run dev` | Starts backend1, and restarts it when a file changes |
 | `npm run simulate` | A two-minute auction between Asha and Ravi, through https://localhost |
-| `npm run load-test` | Sends 5,000 bids at one auction through Nginx's port 8443, which has no rate limits, and checks the result. Adds 50 bidders and an auction |
+| `npm run load-test` | Sends 5,000 bids at one auction through Nginx's port 8443, which has no rate limits, and checks the result. Adds 50 bidders and an auction. Start the backends with `BID_RATE_LIMIT=1000000 npm run start:2` first, or their own bid limit refuses most bids |
 | `npm test` | Runs all the tests |
 | `npm run typecheck` | Checks the TypeScript types |
 | `npm run db:push` | Creates or updates the tables to match `src/db/schema.ts` |
