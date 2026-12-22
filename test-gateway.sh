@@ -100,7 +100,9 @@ result=$(spread 10); echo "  10 requests: $result"
 start backend2; settle
 
 title "5. backend1 shows a certificate from a CA Nginx does not trust"
-since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+# Counted rather than searched by time: Docker's clock on a Mac can fall behind after sleep.
+cert_errors() { docker compose logs nginx 2>&1 | grep -c "upstream SSL certificate verify error"; }
+before=$(cert_errors)
 stop backend1; start rogue
 # It is up and answering. Only its certificate is wrong.
 direct=$(curl -sk https://127.0.0.1:3001/health)
@@ -111,7 +113,7 @@ result=$(spread 10); echo "  10 requests through Nginx: $result"
 found=no
 for attempt in 1 2 3 4 5; do
   sleep 2
-  docker compose logs nginx --since "$since" 2>&1 | grep -q "upstream SSL certificate verify error" && found=yes && break
+  (( $(cert_errors) > before )) && found=yes && break
 done
 if [[ $found == yes ]]; then
   pass "Nginx's log says why: upstream SSL certificate verify error"
