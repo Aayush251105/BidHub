@@ -23,6 +23,14 @@ services:
       timeout: 3s
       retries: 15
 
+  # Optional: shares the bid limit's counts between backends. Counts are kept in memory
+  # only, as losing them on a restart just gives users a fresh window.
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+
   # The gateway: the only way in. The backends run on your computer, on ports 3001 and 3002.
   nginx:
     image: nginx:1.29-alpine

@@ -15,3 +15,14 @@ export function bidLimitFromEnv(env: Record<string, string | undefined> = proces
   const settings = bidLimitSchema.parse(env)
   return { max: settings.BID_RATE_LIMIT, windowMs: settings.BID_RATE_WINDOW_SECONDS * 1000 }
 }
+
+const redisSchema = z.object({ REDIS_URL: z.url().optional() })
+
+/**
+ * Where Redis is, from .env, or undefined to count in memory only.
+ * A value that is not a URL stops the server from starting, rather than quietly counting
+ * in memory.
+ */
+export function redisUrlFromEnv(env: Record<string, string | undefined> = process.env) {
+  return redisSchema.parse(env).REDIS_URL
+}

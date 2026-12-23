@@ -6,6 +6,7 @@
  * - Settings: missing values use the defaults (10 bids per 10 seconds).
  * - Settings: values from .env are used, and the window is turned into milliseconds.
  * - Settings: 0, a negative number, a fraction or text stop the server from starting.
+ * - Settings: without REDIS_URL, Redis is off; an empty or non-URL value stops the server.
  * - The 11th bid in the window gets 429, is never judged, and the price does not change.
  * - Refused bids by the rules (already leading) still count: the limit is on requests.
  * - One user over the limit does not affect another user.
@@ -15,7 +16,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 import { app } from '../src/app.ts'
 import { db } from '../src/db/client.ts'
-import { bidLimitFromEnv } from '../src/rate-limit/config.ts'
+import { bidLimitFromEnv, redisUrlFromEnv } from '../src/rate-limit/config.ts'
 import { addAuction, addBidders, emptyTables } from './sample-data.ts'
 
 const LIMIT = 10
@@ -59,6 +60,17 @@ test('settings come from .env', () => {
 test('a bad setting stops the server from starting', () => {
   for (const value of ['0', '-5', '1.5', 'lots']) {
     expect(() => bidLimitFromEnv({ BID_RATE_LIMIT: value })).toThrow()
+  }
+})
+
+test('Redis is optional: without REDIS_URL, counts stay in memory', () => {
+  expect(redisUrlFromEnv({})).toBeUndefined()
+  expect(redisUrlFromEnv({ REDIS_URL: 'redis://localhost:6379' })).toBe('redis://localhost:6379')
+})
+
+test('a REDIS_URL that is not a URL stops the server from starting', () => {
+  for (const value of ['', 'localhost']) {
+    expect(() => redisUrlFromEnv({ REDIS_URL: value })).toThrow()
   }
 })
 
