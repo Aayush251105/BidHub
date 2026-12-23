@@ -1,6 +1,6 @@
 import type { Limiter } from './limiter.ts'
 
-type Log = { warn(message: string): void; info(message: string): void }
+export type Log ={ warn(message: string): void; info(message: string): void }
 
 /**
  * Uses `primary` (Redis), and `backup` (memory) for any request where primary fails.

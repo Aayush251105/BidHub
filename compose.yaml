@@ -28,6 +28,8 @@ services:
   redis:
     image: redis:8-alpine
     restart: unless-stopped
+    # Never save to disk, which Redis otherwise does when it stops.
+    command: redis-server --save ""
     ports:
       - "127.0.0.1:6379:6379"
 

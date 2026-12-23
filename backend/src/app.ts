@@ -9,8 +9,7 @@ import { addAuthRoutes } from './auth/routes.ts'
 import { getSignedInUserId, NotSignedInError } from './auth/session.ts'
 import { arrivalTime } from './bidding/arrival-time.ts'
 import { placeBid } from './bidding/place-bid.ts'
-import { bidLimitFromEnv } from './rate-limit/config.ts'
-import { createFixedWindow } from './rate-limit/fixed-window.ts'
+import { createBidLimiter } from './rate-limit/bid-limiter.ts'
 import { bySignedInUser } from './rate-limit/keys.ts'
 import { rateLimit } from './rate-limit/middleware.ts'
 
@@ -22,9 +21,6 @@ const paramsSchema = z.object({
 const bidSchema = z.object({
   amountPaise: z.number().int().positive(),
 })
-
-// Counted per signed-in user, inside this server, so it works with or without Nginx.
-const bidRateLimit = rateLimit(createFixedWindow(bidLimitFromEnv()), bySignedInUser)
 
 /**
  * HTTPS when given a certificate, so Nginx can check it is talking to a real backend.
@@ -49,6 +45,12 @@ live.attach(app.server)
 // Open live connections would stop the server from closing.
 app.addHook('preClose', closeLive)
 app.register(cookie, { secret: process.env.SESSION_SECRET! })
+
+// Counted per signed-in user, inside the app, so it works with or without Nginx.
+// Shared between backends through Redis when REDIS_URL is set, otherwise per backend.
+const bidLimiter = createBidLimiter(app.log)
+const bidRateLimit = rateLimit(bidLimiter.limiter, bySignedInUser)
+app.addHook('onClose', bidLimiter.close)
 
 app.setErrorHandler((error: FastifyError | ZodError, request, reply) => {
   if (error instanceof ZodError) {
