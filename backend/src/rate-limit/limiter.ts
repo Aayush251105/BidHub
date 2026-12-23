@@ -9,6 +9,9 @@ export type LimitResult = {
 
 /** Any rate-limit algorithm with this shape works with the middleware. */
 export type Limiter = {
-  /** Counts one request by `key`, if it is allowed. */
-  take(key: string): LimitResult
+  /**
+   * Counts one request by `key`, if it is allowed. A count kept in this server answers
+   * at once; one kept elsewhere, such as Redis, answers later, through a Promise.
+   */
+  take(key: string): LimitResult | Promise<LimitResult>
 }

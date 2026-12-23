@@ -16,7 +16,8 @@ export function rateLimit(limiter: Limiter, keyOf: KeyOf) {
     const key = keyOf(request)
     if (key === null) return
 
-    const result = limiter.take(key)
+    // Waits only for a limiter that answers later; an instant answer passes straight through.
+    const result = await limiter.take(key)
     reply.header('RateLimit-Limit', result.limit)
     reply.header('RateLimit-Remaining', result.remaining)
     reply.header('RateLimit-Reset', result.resetSeconds)

@@ -8,11 +8,13 @@
  * - Each signed-in user has their own allowance.
  * - No cookie: not counted, no headers, the route decides (in the real app, 401).
  * - A forged cookie: treated like no cookie, so it cannot use up a real user's allowance.
+ * - A limiter that answers later (as Redis will) is waited for before the route runs.
  */
 import cookie from '@fastify/cookie'
 import Fastify, { type FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { createFixedWindow } from '../src/rate-limit/fixed-window.ts'
+import type { LimitResult } from '../src/rate-limit/limiter.ts'
 import { bySignedInUser } from '../src/rate-limit/keys.ts'
 import { rateLimit } from '../src/rate-limit/middleware.ts'
 
@@ -87,4 +89,28 @@ test("a forged cookie cannot use up a real user's allowance", async () => {
 
   // User 1 still has their full allowance.
   expect((await requestAs(1)).headers['ratelimit-remaining']).toBe('1')
+})
+
+test('a limiter that answers later, like Redis, is waited for', async () => {
+  // Answers after 10 ms, refusing everyone, so a 200 would mean it was not waited for.
+  const refusesLater = {
+    take: () =>
+      new Promise<LimitResult>((resolve) =>
+        setTimeout(() => resolve({ allowed: false, limit: 2, remaining: 0, resetSeconds: 30 }), 10),
+      ),
+  }
+  const slowApp = Fastify()
+  slowApp.register(cookie, { secret: process.env.SESSION_SECRET! })
+  slowApp.get('/slow', { onRequest: rateLimit(refusesLater, bySignedInUser) }, () => ({ ok: true }))
+  await slowApp.ready()
+
+  const response = await slowApp.inject({
+    method: 'GET',
+    url: '/slow',
+    headers: { cookie: `bidhub_session=${slowApp.signCookie('1')}` },
+  })
+
+  expect(response.statusCode).toBe(429)
+  expect(response.headers['retry-after']).toBe('30')
+  await slowApp.close()
 })
