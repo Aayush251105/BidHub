@@ -11,8 +11,9 @@ The backend reads these from `backend/.env`. Copy `.env.example` to create it, a
 | `PORT` | No | `3000` | The port this backend listens on. `npm run start:2` sets 3001 and 3002 |
 | `TLS_CERT`, `TLS_KEY` | No | None | The backend's certificate and private key. With both, it speaks only HTTPS, which Nginx needs. Without them, plain HTTP, as in the tests. The start scripts set them |
 | `BACKEND_NAME` | No | `port` and the port | Shown by `/health`, so you can tell which backend answered. The start scripts set `backend1` and `backend2` |
-| `BID_RATE_LIMIT` | No | `10` | Bids each signed-in user may place per window, counted by each backend separately. Over it, the answer is `429`. A value that is not a whole number above 0 stops the backend from starting. See [in-app rate limiting](RATE-LIMIT.md) |
+| `BID_RATE_LIMIT` | No | `10` | Bids each signed-in user may place per window: in total with Redis, counted by each backend separately without it. Over it, the answer is `429`. A value that is not a whole number above 0 stops the backend from starting. See [in-app rate limiting](RATE-LIMIT.md) |
 | `BID_RATE_WINDOW_SECONDS` | No | `10` | The length of that window, in seconds |
+| `REDIS_URL` | No | None | Where Redis is, such as `redis://localhost:6379`. With it, all backends share one bid count, and each falls back to its own count in memory if Redis fails. A value that is not a URL stops the backend from starting |
 
 A setting given on the command line wins over `.env`, as in `PORT=3005 npm run dev`.
 
@@ -24,12 +25,13 @@ openssl rand -hex 32
 
 ## Database and Nginx settings
 
-`compose.yaml` runs two things:
+`compose.yaml` runs three things:
 
 - **PostgreSQL 17**, with the user, password and database all named `bidhub`. These are for local use only. The data is kept in a Docker volume, so it survives a restart.
 - **Nginx**, the gateway, at https://localhost (port 443; port 80 redirects to it). It serves the built page and shares requests between the backends on ports 3001 and 3002. Port 8443 is the same without rate limits, for the load test. Its rules are in `nginx.conf`, and [the gateway guide](GATEWAY.md) explains them.
+- **Redis**, on port 6379, only used when `REDIS_URL` is set. It shares the bid limit's counts between backends. It keeps them in memory only and never saves them, so a restart gives users a fresh window.
 
-Both restart by themselves after a crash or when Docker starts (`restart: unless-stopped`).
+All three restart by themselves after a crash or when Docker starts (`restart: unless-stopped`).
 
 Nginx gets only these files from your computer: `nginx.conf`, `certs/public/nginx.crt` and `.key`, `certs/internal/ca.crt`, and the built page in `frontend/dist`.
 

@@ -2,7 +2,7 @@
 
 A live auction. People bid, everyone watching sees the true price, and when time runs out the highest bidder wins. Two backends run behind a secure Nginx gateway, so either one can stop without losing a bid.
 
-**Stack:** Node and TypeScript, Fastify, Socket.IO, Drizzle ORM, PostgreSQL, Nginx, React and Vite.
+**Stack:** Node and TypeScript, Fastify, Socket.IO, Drizzle ORM, PostgreSQL, Redis (optional), Nginx, React and Vite.
 
 ```
 Browser ──HTTPS──→ Nginx (443) ──HTTPS──→ backend1 (3001) ─┐
@@ -16,7 +16,7 @@ Nginx is the only way in. It encrypts traffic on both sides and checks each back
 
 The short version is below. [Running BidHub](docs/RUNNING.md) has the full guide, including how to add, stop and remove backends.
 
-You need [Node 26](https://nodejs.org) and [Docker Desktop](https://www.docker.com/products/docker-desktop/), with Docker running. Ports 80, 443, 8443, 3001, 3002 and 5432 must be free.
+You need [Node 26](https://nodejs.org) and [Docker Desktop](https://www.docker.com/products/docker-desktop/), with Docker running. Ports 80, 443, 8443, 3001, 3002, 5432 and 6379 must be free.
 
 **1. Create the certificates, and make your Mac trust them**, from the project folder. The second line asks for your password:
 
@@ -81,17 +81,17 @@ Bidding carries on through the other one, and the page reconnects within about a
 
 **A load test.** `npm run load-test` sends 5,000 bids at one auction through Nginx's port 8443, which has no rate limits, then checks that every answer matches what was saved. It adds 50 bidders and an auction to your database. Start the backends with `BID_RATE_LIMIT=1000000 npm run start:2` first, or their own bid limit refuses most bids.
 
-**See the in-app rate limit.** Each signed-in user may place 10 bids every 10 seconds, counted by the backend itself. [In-app rate limiting](docs/RATE-LIMIT.md) has the Postman steps.
+**See the in-app rate limit.** Each signed-in user may place 10 bids every 10 seconds, counted by the backend itself, or shared between backends through Redis when `REDIS_URL` is set. [In-app rate limiting](docs/RATE-LIMIT.md) has the Postman steps.
 
 ## Run the tests
 
-The database must be running, but the backends do not need to be. From `backend`:
+Docker must be running (the database and Redis), but the backends do not need to be. From `backend`:
 
 ```bash
 npm test
 ```
 
-The tests create their own `bidhub_test` database, so they never touch your data. One test starts two real backends on ports 3101 and 3102. Each test file starts with a list of the edge cases it covers.
+The tests create their own `bidhub_test` database and use Redis database 15, so they never touch your data. One test starts two real backends on ports 3101 and 3102. Each test file starts with a list of the edge cases it covers.
 
 ## How it works
 
@@ -117,7 +117,7 @@ The tests create their own `bidhub_test` database, so they never touch your data
 | `backend/src/bidding` | The bid rules, and placing a bid |
 | `backend/src/auctions` | What the page shows, and live updates |
 | `backend/src/auth` | Passwords, sign-in and sessions |
-| `backend/src/rate-limit` | The in-app limit on bids per user |
+| `backend/src/rate-limit` | The in-app limit on bids per user, in memory or in Redis |
 | `backend/src/db` | Tables and sample data |
 | `frontend/src` | The sign-in and auction pages |
 | `nginx.conf` | The gateway: HTTPS, load balancing, failover, rate limits |
@@ -134,7 +134,7 @@ The tests create their own `bidhub_test` database, so they never touch your data
 - **A bid sent again gets a confusing answer.** If the first copy was saved, the second is refused as "already leading" or "too low", although the bid did count.
 - **Restart the backends after reseeding or editing an auction.** Each backend remembers auctions' prices and times, and assumes times never change and prices only rise.
 - **Nginx's rate limits are per IP, not per person.** People behind one network address share a limit. On a Mac, all your own browser tabs count as one IP.
-- **The in-app bid limit is counted by each backend separately,** so with 2 backends a user can place up to twice the limit. Its fixed window also lets up to twice the limit through in a moment, at a window's edge, and a restart forgets the counts. [In-app rate limiting](docs/RATE-LIMIT.md) explains these choices.
+- **Without Redis, the in-app bid limit is counted by each backend separately,** so with 2 backends a user can place up to twice the limit. The same happens while Redis is down, as each backend falls back to its own count. Its fixed window also lets up to twice the limit through in a moment, at a window's edge, and a restart forgets the counts. [In-app rate limiting](docs/RATE-LIMIT.md) explains these choices.
 - **Nginx only notices a failed backend when a request fails.** It does not check backends in the background (that needs Nginx Plus or another tool), so the first request to a dead backend is retried on the other one.
 - **The page shows the latest 20 bids,** with no way to load older ones.
 - **No page that lists auctions, and no way to create one from the app.** Auctions are added by the seed, the simulation or SQL.

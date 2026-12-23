@@ -14,13 +14,14 @@ Browser ──HTTPS──→ Nginx (443) ──HTTPS──→ backend1 (3001) �
 | Nginx without rate limits, for the load test only | 8443 | Docker |
 | Backends | 3001, 3002 | Terminals |
 | PostgreSQL | 5432 | Docker |
+| Redis, for the shared bid limit, optional | 6379 | Docker |
 | The page while you change it (Vite), optional | 5173 | A terminal |
 
 ## 1. What you need
 
 - [Node 26](https://nodejs.org)
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/), open and running
-- Free ports: 80, 443, 8443, 3001, 3002 and 5432 (and 5173 for Vite)
+- Free ports: 80, 443, 8443, 3001, 3002, 5432 and 6379 (and 5173 for Vite)
 
 ## 2. First time only
 
@@ -55,7 +56,7 @@ After pulling new code, run `npm run db:push` from `backend` again in case the t
 
 ## 3. Start everything
 
-**Docker** (PostgreSQL and Nginx), from the project folder. It starts again by itself after a crash or when Docker starts, so skip this if it is already running:
+**Docker** (PostgreSQL, Redis and Nginx), from the project folder. It starts again by itself after a crash or when Docker starts, so skip this if it is already running:
 
 ```bash
 docker compose up -d --wait
@@ -186,7 +187,7 @@ From `backend`, with everything running:
 | --- | --- |
 | `npm run simulate` | A two-minute auction between Asha and Ravi, through https://localhost. Open the link it prints. Each bid shows which backend handled it. Try stopping a backend halfway |
 | `npm run load-test` | Sends 5,000 bids at one auction through port 8443, which has no rate limits, then checks that every answer matches what was saved. Adds 50 bidders and an auction to your data. Start the backends with `BID_RATE_LIMIT=1000000 npm run start:2` first, or their own bid limit refuses most bids |
-| `npm test` | Runs all the tests. Needs only Docker. It uses its own database, `bidhub_test`, and briefly starts backends on ports 3101 and 3102 |
+| `npm test` | Runs all the tests. Needs only Docker. It uses its own database, `bidhub_test`, and Redis database 15, and briefly starts backends on ports 3101 and 3102 |
 
 From the project folder, with the backends stopped: `./test-gateway.sh` proves the gateway's scenarios. See [the gateway guide](GATEWAY.md#test-it).
 

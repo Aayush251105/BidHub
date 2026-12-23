@@ -101,7 +101,7 @@ For the same reason, Nginx may send a bid to a second backend by itself, if the 
 
 The bidder always comes from the session cookie. A bidder id in the request is ignored.
 
-**Each bidder may send 10 bids every 10 seconds**, counted by each backend, whatever their answers. The 11th gets `429` with `Retry-After`, and is not judged. Every counted answer has `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` headers. See [in-app rate limiting](RATE-LIMIT.md).
+**Each bidder may send 10 bids every 10 seconds**, counted by each backend, or in total when the backends share Redis, whatever their answers. The 11th gets `429` with `Retry-After`, and is not judged. Every counted answer has `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` headers. See [in-app rate limiting](RATE-LIMIT.md).
 
 Every bid that was judged returns `200`, whether it was accepted or not:
 
