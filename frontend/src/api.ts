@@ -1,4 +1,4 @@
-import type { Bidder, BidResult } from './types.ts'
+import type { AuctionSummary, Bidder, BidResult, User } from './types.ts'
 
 /** An answer from the server that says the request failed, with a message to show. */
 export class ApiError extends Error {
@@ -40,6 +40,10 @@ export const login = (username: string, password: string) =>
   post('/api/login', { username, password })
 
 export const logout = () => send('/api/logout', { method: 'POST' })
+
+export const getMe = () => send<User>('/api/me')
+
+export const getAuctions = () => send<AuctionSummary[]>('/api/auctions')
 
 export const getBidder = (auctionId: number) => send<Bidder>(`/api/auctions/${auctionId}/me`)
 

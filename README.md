@@ -119,7 +119,7 @@ The tests create their own `bidhub_test` database and use Redis database 15, so 
 | `backend/src/auth` | Passwords, sign-in and sessions |
 | `backend/src/rate-limit` | The in-app limit on bids per user, in memory or in Redis |
 | `backend/src/db` | Tables and sample data |
-| `frontend/src` | The sign-in and auction pages |
+| `frontend/src` | The sign-in page, the list of auctions, and the auction page |
 | `nginx.conf` | The gateway: HTTPS, load balancing, failover, rate limits |
 | `certs` | The script that creates the certificates |
 
