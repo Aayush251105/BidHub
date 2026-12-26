@@ -4,7 +4,7 @@ Send requests to the Nginx gateway at `https://localhost`, which passes each one
 
 **Postman** must trust BidHub's Public Root CA: in Settings, then Certificates, turn on "CA certificates" and choose `certs/public/ca.crt`. Plain `http://localhost` only redirects to HTTPS. [The secure gateway](GATEWAY.md) explains the certificates.
 
-**Rate limits,** per client IP: signing in 10 a minute (5 at once), bids 10 a second (20 at once), everything else 50 a second (100 at once). Beyond that, the answer is `429`. The backends also limit each signed-in user to 10 bids every 10 seconds, whether or not the request came through Nginx ([in-app rate limiting](RATE-LIMIT.md)). Every answer has an `X-Backend` header that shows which backend handled it.
+**Rate limits,** per client IP: signing in and signing up together 10 a minute (5 at once), bids 10 a second (20 at once), everything else 50 a second (100 at once). Beyond that, the answer is `429`. The backends also limit each signed-in user to 10 bids every 10 seconds, whether or not the request came through Nginx ([in-app rate limiting](RATE-LIMIT.md)). Every answer has an `X-Backend` header that shows which backend handled it.
 
 Nginx also adds an `X-Received-At` header to each request on its way to the backend: the time it arrived, in seconds. Bids are judged by that time, so a bid resent after a backend hung is not treated as late. Nginx replaces any value you send, so you cannot choose it from Postman.
 
@@ -13,14 +13,36 @@ Nginx also adds an `X-Received-At` header to each request on its way to the back
 
 | Request | What it does | Sign-in needed |
 | --- | --- | --- |
+| `POST /api/signup` | Creates an account and signs in | No |
 | `POST /api/login` | Signs in | No |
 | `POST /api/logout` | Signs out | No |
 | `GET /api/me` | Returns who is signed in | Yes |
-| `GET /api/auctions` | Lists every auction | No |
+| `GET /api/auctions` | Lists auctions, 18 at a time | No, except for `seller=me` and `bidder=me` |
+| `POST /api/auctions` | Lists an item for auction | Yes |
 | `GET /api/auctions/:id` | Returns an auction and its latest bids | No |
 | `GET /api/auctions/:id/me` | Returns who is signed in | Yes |
 | `POST /api/auctions/:id/bids` | Places a bid | Yes |
 | `GET /health` | Shows that a backend is running: which one answered (`backend`), the client address it trusts (`clientIp`), and every forwarded address (`forwardedFor`) | No |
+
+## Sign up
+
+`POST /api/signup`
+
+```json
+{ "username": "kiran", "displayName": "Kiran Das", "password": "a-long-password" }
+```
+
+Creates the user, signs them in the same way as below, and returns `201`:
+
+```json
+{ "id": 4, "displayName": "Kiran Das" }
+```
+
+- `username`: 3 to 20 letters, digits or `_`. It is saved in lowercase.
+- `displayName`: 2 to 30 characters, shown next to bids. Spaces around it are removed, and runs of spaces become one.
+- `password`: 8 to 200 characters.
+
+Usernames and display names are unique, ignoring case, so `asha` and `ASHA` count as the same. A taken one gives `409` with the code `USERNAME_TAKEN` or `DISPLAY_NAME_TAKEN`.
 
 ## Sign in
 
@@ -48,25 +70,67 @@ A wrong username and a wrong password both give `401` with the code `INVALID_CRE
 
 ## List auctions
 
-`GET /api/auctions` returns every auction, the soonest to end first. It has no bids, and does not update live. Open an auction for that.
+`GET /api/auctions?status=live&page=1` returns one page of 18 auctions, with no bids. It does not update live. Open an auction for that.
+
+| Query | Meaning |
+| --- | --- |
+| `status` | `all` (the default), `live` (open, or finishing its last 2 seconds), `scheduled` or `ended` |
+| `page` | Which page, starting at `1` (the default) |
+| `seller=me` | Only the signed-in user's own auctions. Gives `401` if nobody is signed in |
+| `bidder=me` | Only auctions the signed-in user has bid in. Gives `401` if nobody is signed in |
+
+Live auctions come first, the soonest to end first, then scheduled ones, the soonest to end first, then ended ones, the most recent first.
 
 ```json
-[
-  {
-    "id": 1,
-    "itemName": "Vintage camera",
-    "startingPricePaise": 100000,
-    "minIncrementPaise": 10000,
-    "currentBidPaise": 120000,
-    "startsAt": "2026-12-16T04:51:08.150Z",
-    "endsAt": "2026-12-17T04:51:08.150Z",
-    "status": "OPEN",
-    "leaderName": "Asha"
-  }
-]
+{
+  "auctions": [
+    {
+      "id": 1,
+      "itemName": "Vintage camera",
+      "startingPricePaise": 100000,
+      "minIncrementPaise": 10000,
+      "currentBidPaise": 120000,
+      "startsAt": "2026-12-16T04:51:08.150Z",
+      "endsAt": "2026-12-17T04:51:08.150Z",
+      "status": "OPEN",
+      "leaderId": 1,
+      "leaderName": "Asha"
+    }
+  ],
+  "counts": { "all": 26, "live": 19, "scheduled": 6, "ended": 1 },
+  "page": 1,
+  "pageSize": 18
+}
 ```
 
-The fields mean the same as below. `currentBidPaise` and `leaderName` are `null` until someone bids.
+`counts` gives the number of auctions for each `status`, within the same `seller` or `bidder` filter. The other fields mean the same as below. `currentBidPaise`, `leaderId` and `leaderName` are `null` until someone bids.
+
+## List an item
+
+`POST /api/auctions`
+
+```json
+{
+  "itemName": "Brass telescope",
+  "description": "Working, with its original case.",
+  "startingPricePaise": 250000,
+  "minIncrementPaise": 10000,
+  "startsAt": "2026-12-16T05:00:00.000Z",
+  "endsAt": "2026-12-17T05:00:00.000Z"
+}
+```
+
+The signed-in user becomes the seller. Returns `201` with the new auction's id:
+
+```json
+{ "id": 6 }
+```
+
+- `itemName`: 2 to 80 characters. `description` is optional, up to 1,000 characters.
+- Both prices are whole paise above 0, up to ₹10 crore.
+- The start may be up to a minute in the past, to allow for clock differences. The auction must run for at least a minute and at most 30 days. Otherwise the answer is `400` with the code `INVALID_TIMES`.
+
+An auction cannot be changed or deleted once listed.
 
 ## Get an auction
 
@@ -76,6 +140,8 @@ The fields mean the same as below. `currentBidPaise` and `leaderName` are `null`
 {
   "id": 1,
   "itemName": "Vintage camera",
+  "description": "A working 1970s film camera with its leather case.",
+  "sellerId": null,
   "startingPricePaise": 100000,
   "minIncrementPaise": 10000,
   "startsAt": "2026-12-16T04:51:08.150Z",
@@ -102,6 +168,8 @@ The fields mean the same as below. `currentBidPaise` and `leaderName` are `null`
 | Field | Meaning |
 | --- | --- |
 | `status` | Worked out from the time when you ask: `SCHEDULED`, `OPEN`, `FINALIZING` (the 2 seconds after the end, while bids that arrived in time finish saving) or `CLOSED` |
+| `description` | The seller's description, or `null` |
+| `sellerId` | The user who listed it, or `null` for auctions added by the seed script |
 | `version` | Goes up with every accepted bid. A higher version is newer |
 | `currentBidPaise`, `leaderId`, `leaderName` | `null` until someone bids. Once `CLOSED`, the leader is the winner |
 | `recentBids` | The latest 20 accepted bids, newest first |
@@ -153,6 +221,7 @@ Every bid that was judged returns `200`, whether it was accepted or not:
 | `ALREADY_LEADING` | This bidder is already the highest |
 | `AUCTION_NOT_STARTED` | It arrived before the start time |
 | `AUCTION_ENDED` | It arrived at or after the end time |
+| `OWN_AUCTION` | The bidder is the seller |
 
 A bid is accepted if it is at least the minimum. There is one exception: a bid of exactly the current amount is accepted, and takes the lead, if it reached Nginx before the leading bid did (`leaderReceivedAt`). This happens when a failing backend delayed it. A higher bid that was already accepted is never undone.
 
@@ -162,9 +231,10 @@ Errors contain a `message`, and some also have a `code`.
 
 | Status | When |
 | --- | --- |
-| `400` | A field is missing or invalid, or the JSON is broken |
+| `400` | A field is missing or invalid, or the JSON is broken. A new auction's times are wrong (`INVALID_TIMES`) |
 | `401` | Nobody is signed in (`UNAUTHENTICATED`), or the sign-in details are wrong |
 | `404` | The auction does not exist |
+| `409` | The username or display name is taken (`USERNAME_TAKEN`, `DISPLAY_NAME_TAKEN`) |
 | `500` | Something went wrong on the server, for example the database is down. Sending the bid again is safe |
 | `429` | Too many requests (`RATE_LIMITED`): from your IP, says Nginx, or bids from your account, says the backend. The backend's answer has `Retry-After`, the seconds to wait |
 | `502` | Nginx could not reach any backend, or none passed its certificate check |

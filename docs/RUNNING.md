@@ -50,7 +50,7 @@ npm run db:seed
 - `make-certs.sh` creates the certificates. The `security` line makes your Mac trust them: it asks for your password. See [the gateway guide](GATEWAY.md#set-up) for Firefox and Postman.
 - `npm run build` builds the page that Nginx serves.
 - `db:push` creates the tables.
-- `db:seed` adds three users, `asha`, `ravi` and `meera`, all with the password `bidhub123`, and five auctions: three open (the vintage camera, auction 1, runs for 24 hours), one that starts tomorrow, and one that has ended.
+- `db:seed` adds three users, `asha`, `ravi` and `meera`, all with the password `bidhub123`, and five auctions, each with a description: three open (the vintage camera, auction 1, runs for 24 hours), one that starts tomorrow, and one that has ended. Meera sells the cricket bat and the wristwatch, Ravi the keyboard and Asha the record. The camera has no seller.
 
 After pulling new code, run `npm run db:push` from `backend` again in case the tables changed, and `npm run build` in `frontend` if the page changed.
 

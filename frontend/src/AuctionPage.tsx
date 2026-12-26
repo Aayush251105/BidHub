@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { getBidder } from './api.ts'
+import { NotFound } from './NotFound.tsx'
 import { StatusPill } from './AuctionListPage.tsx'
 import { BidForm } from './BidForm.tsx'
 import { BidHistory } from './BidHistory.tsx'
@@ -49,7 +50,7 @@ export function AuctionPage({ auctionId, user, onLogout }: Props) {
         </nav>
 
         {auction === undefined && <p className="page-message">Loading…</p>}
-        {auction === null && <p className="page-message">This auction does not exist.</p>}
+        {auction === null && <NotFound what="auction" />}
         {auction &&
           (statusAt(auction, serverNow) === 'CLOSED' ? (
             <EndedView auction={auction} userId={user.id} hasBid={hasBid} />
@@ -95,6 +96,7 @@ function LiveView({ auction, userId, hasBid, isConnected, serverNow, onAccepted 
           </span>
         </div>
         <h1 className="item-name">{auction.itemName}</h1>
+        {auction.description && <p className="description">{auction.description}</p>}
         <div className="facts">
           <Fact label="Starting price" value={formatRupees(auction.startingPricePaise)} />
           <Fact label="Min increment" value={formatRupees(auction.minIncrementPaise)} />
@@ -142,11 +144,13 @@ function LiveView({ auction, userId, hasBid, isConnected, serverNow, onAccepted 
             </p>
           )}
           <OwnStatus auction={auction} status={status} userId={userId} hasBid={hasBid} />
-          <BidForm
-            auction={auction}
-            closedLabel={status === 'OPEN' ? null : isScheduled ? 'Not open yet' : 'Bidding closed'}
-            onAccepted={onAccepted}
-          />
+          {auction.sellerId !== userId && (
+            <BidForm
+              auction={auction}
+              closedLabel={status === 'OPEN' ? null : isScheduled ? 'Not open yet' : 'Bidding closed'}
+              onAccepted={onAccepted}
+            />
+          )}
         </div>
         <p className="note">
           Bids are judged in the order our server receives them. A bid counts only if it arrives
@@ -170,6 +174,13 @@ function OwnStatus({ auction, status, userId, hasBid }: OwnStatusProps) {
     return (
       <StatusBox tone="warn" title="Bidding has closed">
         Bids that arrived in time are being saved. The result appears in a moment.
+      </StatusBox>
+    )
+  }
+  if (auction.sellerId === userId) {
+    return (
+      <StatusBox tone="info" title="This is your auction">
+        You cannot bid on it. New bids appear here the moment they are saved.
       </StatusBox>
     )
   }
@@ -250,6 +261,17 @@ function EndedView({ auction, userId, hasBid }: { auction: Auction; userId: numb
 
 function Outcome({ auction, userId, hasBid }: { auction: Auction; userId: number; hasBid: boolean }) {
   const price = auction.currentBidPaise
+  if (auction.sellerId === userId) {
+    return price === null ? (
+      <StatusBox tone="info" title="Your item did not sell" large>
+        Nobody bid before the deadline.
+      </StatusBox>
+    ) : (
+      <StatusBox tone="good" title="Your item sold" large>
+        {auction.leaderName} won it with {formatRupees(price)}.
+      </StatusBox>
+    )
+  }
   if (price === null) {
     return (
       <StatusBox tone="info" title="No winner this time" large>

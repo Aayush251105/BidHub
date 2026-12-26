@@ -1,6 +1,6 @@
 # BidHub
 
-A live auction. People bid, everyone watching sees the true price, and when time runs out the highest bidder wins. Two backends run behind a secure Nginx gateway, so either one can stop without losing a bid.
+A live auction. People sign up, list items for sale, and bid, everyone watching sees the true price, and when time runs out the highest bidder wins. Two backends run behind a secure Nginx gateway, so either one can stop without losing a bid.
 
 **Stack:** Node and TypeScript, Fastify, Socket.IO, Drizzle ORM, PostgreSQL, Redis (optional), Nginx, React and Vite.
 
@@ -53,13 +53,13 @@ npm run start:2
 
 Ctrl+C stops both.
 
-**5. Open https://localhost** and sign in. The password is `bidhub123` for all three users: `asha`, `ravi` and `meera`.
+**5. Open https://localhost** and sign in. The password is `bidhub123` for all three users: `asha`, `ravi` and `meera`. Or create your own account with "Create an account".
 
 **While changing code,** run `npm run dev` in `backend` instead of `start:2` (backend1, restarting when a file changes), and `npm run dev` in `frontend`, then open http://localhost:5173.
 
 ## Try it
 
-The seed adds five auctions: three open, one that starts tomorrow, and one that has ended. The vintage camera runs for 24 hours. To bid against yourself, sign in as another user in a private window. Normal tabs share one sign-in.
+The seed adds five auctions: three open, one that starts tomorrow, and one that has ended. The vintage camera runs for 24 hours. Each user sells one or more of the others, and cannot bid on their own. List your own item with "Sell an item", and follow your auctions and bids under "My auctions" and "My bids". To bid against yourself, sign in as another user in a private window. Normal tabs share one sign-in.
 
 **A two-minute auction between Asha and Ravi.** From `backend`, in another terminal:
 
@@ -115,11 +115,11 @@ The tests create their own `bidhub_test` database and use Redis database 15, so 
 | Folder | What is in it |
 | --- | --- |
 | `backend/src/bidding` | The bid rules, and placing a bid |
-| `backend/src/auctions` | What the page shows, and live updates |
-| `backend/src/auth` | Passwords, sign-in and sessions |
+| `backend/src/auctions` | Listing and creating auctions, what the page shows, and live updates |
+| `backend/src/auth` | Passwords, sign-up, sign-in and sessions |
 | `backend/src/rate-limit` | The in-app limit on bids per user, in memory or in Redis |
 | `backend/src/db` | Tables and sample data |
-| `frontend/src` | The sign-in page, the list of auctions, and the auction page |
+| `frontend/src` | Sign-in and sign-up, the auction lists, the sell form, and the auction page |
 | `nginx.conf` | The gateway: HTTPS, load balancing, failover, rate limits |
 | `certs` | The script that creates the certificates |
 
@@ -137,7 +137,7 @@ The tests create their own `bidhub_test` database and use Redis database 15, so 
 - **Without Redis, the in-app bid limit is counted by each backend separately,** so with 2 backends a user can place up to twice the limit. The same happens while Redis is down, as each backend falls back to its own count. Its fixed window also lets up to twice the limit through in a moment, at a window's edge, and a restart forgets the counts. [In-app rate limiting](docs/RATE-LIMIT.md) explains these choices.
 - **Nginx only notices a failed backend when a request fails.** It does not check backends in the background (that needs Nginx Plus or another tool), so the first request to a dead backend is retried on the other one.
 - **The page shows the latest 20 bids,** with no way to load older ones.
-- **No page that lists auctions, and no way to create one from the app.** Auctions are added by the seed, the simulation or SQL.
+- **Auctions cannot be edited or deleted once listed,** and there is no search. The lists show 18 auctions a page.
 - **`nginx.conf` is written for Docker Desktop** (Mac and Windows). On Linux, the backends' address needs changing.
 
 ## If something goes wrong

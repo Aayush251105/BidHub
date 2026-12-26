@@ -94,7 +94,7 @@ npm run start:2
 
 | Requests | Allowed per IP | Burst allowed straight away |
 | --- | --- | --- |
-| `POST /api/login` | 10 a minute | 5 |
+| `POST /api/login` and `POST /api/signup`, together | 10 a minute | 5 |
 | Bids | 10 a second | 20 |
 | Everything else | 50 a second | 100 |
 

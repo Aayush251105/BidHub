@@ -14,9 +14,10 @@
  * - The leader ties their own bid: still "already leading".
  * - A bid between the current bid and the minimum that arrived earlier: still too low,
  *   because only exact ties go by arrival time.
+ * - The seller bids on their own auction, even a high bid: refused, also by the early check.
  */
 import { expect, test } from 'vitest'
-import { auctionStatus, judgeBid } from '../src/bidding/rules.ts'
+import { auctionStatus, judgeBid, rejectEarly } from '../src/bidding/rules.ts'
 
 const ASHA = 1
 const RAVI = 2
@@ -28,6 +29,8 @@ const end = new Date('2026-12-16T18:00:00Z')
 const newAuction = {
   id: 1,
   itemName: 'Vintage camera',
+  description: null,
+  sellerId: null,
   startingPricePaise: 100_000,
   minIncrementPaise: 10_000,
   startsAt: start,
@@ -122,4 +125,14 @@ test('the status follows the clock', () => {
   expect(at(end, 0)).toBe('FINALIZING')
   expect(at(end, 1999)).toBe('FINALIZING')
   expect(at(end, 2000)).toBe('CLOSED')
+})
+
+test('the seller cannot bid on their own auction', () => {
+  const sellByRavi = { ...ledByAsha, sellerId: RAVI }
+  const bid = { bidderId: RAVI, amountPaise: 1_000_000 }
+
+  expect(judgeBid(sellByRavi, bid, during)).toMatchObject({ code: 'OWN_AUCTION' })
+  expect(rejectEarly(sellByRavi, bid, during)).toMatchObject({ code: 'OWN_AUCTION' })
+  // Anyone else may still bid.
+  expect(judgeBid(sellByRavi, { ...bid, bidderId: 3 }, during)).toEqual({ status: 'ACCEPTED' })
 })

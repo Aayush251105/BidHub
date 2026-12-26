@@ -9,15 +9,20 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core'
 
-// table users
-export const users = pgTable('users', {
-  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
-  username: text('username').notNull().unique(),
-  displayName: text('display_name').notNull(),
-  passwordHash: text('password_hash').notNull(),
-})
+export const users = pgTable(
+  'users',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    username: text('username').notNull().unique(),
+    // Shown to everyone, so no two people may share one. "Asha" and "asha" count as the same.
+    displayName: text('display_name').notNull(),
+    passwordHash: text('password_hash').notNull(),
+  },
+  (table) => [uniqueIndex('users_display_name_unique').on(sql`lower(${table.displayName})`)],
+)
 
 // Amounts are in paise, so ₹1,000 is stored as 100000.
 export const auctions = pgTable(
@@ -25,6 +30,10 @@ export const auctions = pgTable(
   {
     id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
     itemName: text('item_name').notNull(),
+    // Optional, written by the seller.
+    description: text('description'),
+    // Who listed it. They may not bid on it. Empty for auctions added by the seed or by SQL.
+    sellerId: integer('seller_id').references(() => users.id),
     startingPricePaise: bigint('starting_price_paise', { mode: 'number' }).notNull(),
     minIncrementPaise: bigint('min_increment_paise', { mode: 'number' }).notNull(),
     startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),

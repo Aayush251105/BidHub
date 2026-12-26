@@ -33,6 +33,7 @@ export function auctionStatus(auction: Auction, now: Date) {
 
 /** Decides whether a bid is allowed. It only decides: saving the bid happens elsewhere. */
 export function judgeBid(auction: Auction, bid: Bid, now: Date): BidResult {
+  if (auction.sellerId === bid.bidderId) return ownAuction()
   // `now` is when the bid arrived, so a bid that waited to be judged is never late.
   if (now < auction.startsAt) {
     return reject('AUCTION_NOT_STARTED', 'This auction has not started yet.')
@@ -66,11 +67,13 @@ function isEarlierTie(auction: Auction, bid: Bid, now: Date) {
 
 /**
  * Rejects a bid using an older copy of the auction, or returns null if it can't be sure.
- * The times never change and the minimum only goes up, so a bid refused on an old copy
+ * The seller and times never change and the minimum only goes up, so a bid refused on an old copy
  * would be refused on the latest one too. The leader can change, so being the leader is
  * never a reason to refuse here on its own.
  */
 export function rejectEarly(oldCopy: Auction, bid: Bid, now: Date): BidResult | null {
+  // The seller never changes either.
+  if (oldCopy.sellerId === bid.bidderId) return ownAuction()
   if (now < oldCopy.startsAt) {
     return reject('AUCTION_NOT_STARTED', 'This auction has not started yet.')
   }
@@ -89,6 +92,10 @@ export function rejectEarly(oldCopy: Auction, bid: Bid, now: Date): BidResult | 
     return reject('BID_TOO_LOW', `The minimum next bid is ${formatRupees(minimum)}.`)
   }
   return null
+}
+
+function ownAuction() {
+  return reject('OWN_AUCTION', 'You cannot bid on your own auction.')
 }
 
 function reject(code: string, message: string): BidResult {

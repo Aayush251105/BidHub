@@ -59,7 +59,7 @@ These are set in the code or config files, not in `.env`.
 | Nginx sends each request to the backend with the fewest open connections | `nginx.conf` |
 | Nginx speaks TLS 1.2 and 1.3 only, on both sides | `nginx.conf` |
 | Nginx checks that each backend's certificate is signed by the Internal Root CA, for the name `backend.bidhub.internal` | `nginx.conf`, `certs/make-certs.sh` |
-| Rate limits per client IP: sign-in 10 a minute (5 at once), bids 10 a second (20 at once), the rest 50 a second (100 at once) | `nginx.conf` |
+| Rate limits per client IP: sign-in and sign-up together 10 a minute (5 at once), bids 10 a second (20 at once), the rest 50 a second (100 at once) | `nginx.conf` |
 | A backend believes the client address in `X-Forwarded-For` only when it comes from this computer (Nginx) | `backend/src/app.ts` |
 | The session cookie is only sent over HTTPS | `backend/src/auth/session.ts` |
 | Server certificates last 397 days, the CAs 10 years | `certs/make-certs.sh` |

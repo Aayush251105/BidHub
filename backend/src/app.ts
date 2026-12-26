@@ -3,6 +3,7 @@ import cookie from '@fastify/cookie'
 import Fastify, { type FastifyError } from 'fastify'
 import { z, ZodError } from 'zod'
 import { getBidder } from './auctions/bidder.ts'
+import { createAuction, newAuctionSchema, problemWithTimes } from './auctions/create.ts'
 import { listAuctions } from './auctions/list.ts'
 import { closeLive, live } from './auctions/live.ts'
 import { getAuctionView } from './auctions/view.ts'
@@ -21,6 +22,12 @@ const paramsSchema = z.object({
 })
 const bidSchema = z.object({
   amountPaise: z.number().int().positive(),
+})
+const listQuerySchema = z.object({
+  status: z.enum(['all', 'live', 'scheduled', 'ended']).default('all'),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  seller: z.literal('me').optional(),
+  bidder: z.literal('me').optional(),
 })
 
 /**
@@ -80,7 +87,24 @@ app.get('/health', (request) => {
   }
 })
 
-app.get('/api/auctions', () => listAuctions())
+app.get('/api/auctions', (request) => {
+  const { status, page, seller, bidder } = listQuerySchema.parse(request.query)
+  // Only your own selling and bidding: "me" is the only value, and needs a sign-in.
+  return listAuctions({
+    filter: status,
+    page,
+    sellerId: seller ? getSignedInUserId(request) : undefined,
+    bidderId: bidder ? getSignedInUserId(request) : undefined,
+  })
+})
+
+app.post('/api/auctions', async (request, reply) => {
+  const sellerId = getSignedInUserId(request)
+  const auction = newAuctionSchema.parse(request.body)
+  const problem = problemWithTimes(auction)
+  if (problem) return reply.code(400).send({ code: 'INVALID_TIMES', message: problem })
+  return reply.code(201).send(await createAuction(sellerId, auction))
+})
 
 app.get('/api/auctions/:id', async (request, reply) => {
   const { id } = paramsSchema.parse(request.params)
