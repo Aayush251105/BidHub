@@ -15,6 +15,8 @@ Nginx also adds an `X-Received-At` header to each request on its way to the back
 | --- | --- | --- |
 | `POST /api/login` | Signs in | No |
 | `POST /api/logout` | Signs out | No |
+| `GET /api/me` | Returns who is signed in | Yes |
+| `GET /api/auctions` | Lists every auction | No |
 | `GET /api/auctions/:id` | Returns an auction and its latest bids | No |
 | `GET /api/auctions/:id/me` | Returns who is signed in | Yes |
 | `POST /api/auctions/:id/bids` | Places a bid | Yes |
@@ -37,6 +39,34 @@ Returns the user and sets the `bidhub_session` cookie. Browsers and Postman send
 A wrong username and a wrong password both give `401` with the code `INVALID_CREDENTIALS`.
 
 `POST /api/logout` clears the cookie and returns `204` with no content.
+
+`GET /api/me` returns who is signed in, or `401` if nobody is:
+
+```json
+{ "id": 1, "displayName": "Asha" }
+```
+
+## List auctions
+
+`GET /api/auctions` returns every auction, the soonest to end first. It has no bids, and does not update live. Open an auction for that.
+
+```json
+[
+  {
+    "id": 1,
+    "itemName": "Vintage camera",
+    "startingPricePaise": 100000,
+    "minIncrementPaise": 10000,
+    "currentBidPaise": 120000,
+    "startsAt": "2026-12-16T04:51:08.150Z",
+    "endsAt": "2026-12-17T04:51:08.150Z",
+    "status": "OPEN",
+    "leaderName": "Asha"
+  }
+]
+```
+
+The fields mean the same as below. `currentBidPaise` and `leaderName` are `null` until someone bids.
 
 ## Get an auction
 
@@ -77,7 +107,7 @@ A wrong username and a wrong password both give `401` with the code `INVALID_CRE
 | `recentBids` | The latest 20 accepted bids, newest first |
 | `serverTime` | Lets a page correct its countdown |
 
-## See who is signed in
+## See who is signed in, for one auction
 
 `GET /api/auctions/1/me`
 

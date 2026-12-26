@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { db } from '../db/client.ts'
 import { users } from '../db/schema.ts'
 import { isCorrectPassword } from './password.ts'
-import { endSession, startSession } from './session.ts'
+import { endSession, getSignedInUserId, NotSignedInError, startSession } from './session.ts'
 
 const loginSchema = z.object({
   username: z.string().trim().toLowerCase(),
@@ -25,6 +25,16 @@ export function addAuthRoutes(app: FastifyInstance) {
 
     startSession(reply, user.id)
     return { id: user.id, displayName: user.displayName }
+  })
+
+  app.get('/api/me', async (request) => {
+    const [user] = await db
+      .select({ id: users.id, displayName: users.displayName })
+      .from(users)
+      .where(eq(users.id, getSignedInUserId(request)))
+    // The cookie is genuine, but this user has since been deleted.
+    if (!user) throw new NotSignedInError()
+    return user
   })
 
   app.post('/api/logout', (_request, reply) => {

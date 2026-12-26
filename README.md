@@ -59,7 +59,7 @@ Ctrl+C stops both.
 
 ## Try it
 
-The sample auction, a vintage camera, runs for 24 hours. To bid against yourself, sign in as another user in a private window. Normal tabs share one sign-in.
+The seed adds five auctions: three open, one that starts tomorrow, and one that has ended. The vintage camera runs for 24 hours. To bid against yourself, sign in as another user in a private window. Normal tabs share one sign-in.
 
 **A two-minute auction between Asha and Ravi.** From `backend`, in another terminal:
 

@@ -3,6 +3,7 @@ import cookie from '@fastify/cookie'
 import Fastify, { type FastifyError } from 'fastify'
 import { z, ZodError } from 'zod'
 import { getBidder } from './auctions/bidder.ts'
+import { listAuctions } from './auctions/list.ts'
 import { closeLive, live } from './auctions/live.ts'
 import { getAuctionView } from './auctions/view.ts'
 import { addAuthRoutes } from './auth/routes.ts'
@@ -78,6 +79,8 @@ app.get('/health', (request) => {
     forwardedFor: request.headers['x-forwarded-for'] ?? null,
   }
 })
+
+app.get('/api/auctions', () => listAuctions())
 
 app.get('/api/auctions/:id', async (request, reply) => {
   const { id } = paramsSchema.parse(request.params)
